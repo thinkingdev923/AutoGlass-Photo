@@ -203,6 +203,8 @@ class Window(QMainWindow):
         self.settings.setValue("appearance/theme", self.theme)
         self.update_theme_button()
         self.action_icons()
+        if self.claims is not None:
+            self.claims.restyle()
         # The guide's text colours are set when it is built, so build it again.
         if self.guide is not None:
             self.guide.deleteLater()

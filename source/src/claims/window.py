@@ -1,11 +1,13 @@
 """Claims window: reads claim PDFs and matches them to exported job photos for staff review."""
 from pathlib import Path
-from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QImageReader, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QPointF, Qt, QThread, Signal, QSettings, QUrl
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QImage, QImageReader, QPainter,
+    QPixmap, QTransform)
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QMessageBox, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
-from shared.interface import ActivityDialog, PhotoPreview, button, camera_mark, label, theme_colors
+    QMainWindow, QMessageBox, QScrollArea, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QWidget)
+from shared.interface import ActivityDialog, button, camera_mark, label, line_icon, theme_colors
 from claims.filing import claim_folder_name, file_claim, filed_folder
 from claims.matching import match_claim
 from claims.review import scan_claims
@@ -50,7 +52,8 @@ def page_pixmap(path, number):
     import pypdfium2 as pdfium
     pdf = pdfium.PdfDocument(str(path))
     try:
-        image = pdf[number - 1].render(scale=110/72).to_pil().convert("RGB")
+        # 150 dpi keeps a page sharp when staff zoom in on it.
+        image = pdf[number - 1].render(scale=150/72).to_pil().convert("RGB")
     finally:
         pdf.close()
     frame = QImage(image.tobytes(), image.width, image.height, 3*image.width, QImage.Format_RGB888)
@@ -61,6 +64,134 @@ def photo_pixmap(path):
     reader = QImageReader(str(path))
     reader.setAutoTransform(True)
     return QPixmap.fromImage(reader.read())
+
+
+# Zoom steps, as multiples of the size that fits the view. Double-click goes to 150%.
+ZOOMS = (1, 1.5, 2, 3, 4)
+
+
+class EvidenceViewer(QScrollArea):
+    """Shows the page or photo behind a row. Zoom, rotate, drag to move a zoomed
+    image, and double-click to zoom to 150% at that point (again to fit)."""
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("viewerArea")
+        self.setFrameShape(QFrame.NoFrame)
+        self.setAlignment(Qt.AlignCenter)
+        # A zoomed image is moved by dragging it, so the scroll bars stay hidden.
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setMinimumSize(150, 100)
+        self.image = QLabel()
+        self.image.setObjectName("viewer")
+        self.image.setAlignment(Qt.AlignCenter)
+        self.image.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setWidget(self.image)
+        self.original = QPixmap()
+        self.turned = QPixmap()
+        self.zoom = 0
+        self.turns = 0
+        self.pan = None
+        self.viewport().installEventFilter(self)
+
+    def setText(self, text):
+        self.original = self.turned = QPixmap()
+        self.image.setText(text)
+        self.image.resize(self.viewport().size())
+        self.update_cursor()
+        self.changed.emit()
+
+    def display(self, pix):
+        """Show new evidence at fit size, upright."""
+        if pix.isNull():
+            self.setText("Preview unavailable")
+            return
+        self.original = self.turned = pix
+        self.zoom = self.turns = 0
+        self.image.resize(0, 0)
+        self.fit()
+        self.changed.emit()
+
+    def has_image(self):
+        return not self.original.isNull()
+
+    def percent(self):
+        return round(ZOOMS[self.zoom] * 100)
+
+    def zoom_to(self, level, focus=None):
+        level = max(0, min(level, len(ZOOMS) - 1))
+        if self.has_image() and level != self.zoom:
+            self.zoom = level
+            self.fit(focus)
+            self.changed.emit()
+
+    def rotate(self):
+        """Turn a quarter turn clockwise, for pages scanned sideways."""
+        if self.has_image():
+            self.turns = (self.turns + 1) % 4
+            self.turned = self.original.transformed(QTransform().rotate(90 * self.turns),
+                                                    Qt.SmoothTransformation)
+            self.image.resize(0, 0)
+            self.fit()
+            self.changed.emit()
+
+    def fit(self, focus=None):
+        """Size the image for the zoom step, keeping the point under focus in place."""
+        if not self.has_image():
+            self.image.resize(self.viewport().size())
+            return
+        view = self.viewport().size()
+        focus = focus or QPointF(view.width() / 2, view.height() / 2)
+        old = self.image.geometry()
+        fx = (focus.x() - old.x()) / old.width() if old.width() > 0 else .5
+        fy = (focus.y() - old.y()) / old.height() if old.height() > 0 else .5
+        size = self.turned.size().scaled(view, Qt.KeepAspectRatio) * ZOOMS[self.zoom]
+        pix = self.turned.scaled(size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self.image.setPixmap(pix)
+        self.image.resize(pix.size())
+        self.horizontalScrollBar().setValue(round(min(max(fx, 0), 1) * pix.width() - focus.x()))
+        self.verticalScrollBar().setValue(round(min(max(fy, 0), 1) * pix.height() - focus.y()))
+        self.update_cursor()
+
+    def pannable(self):
+        view, size = self.viewport().size(), self.image.size()
+        return self.has_image() and (size.width() > view.width() or size.height() > view.height())
+
+    def update_cursor(self):
+        if self.pannable():
+            self.viewport().setCursor(Qt.ClosedHandCursor if self.pan else Qt.OpenHandCursor)
+        else:
+            self.viewport().unsetCursor()
+
+    def eventFilter(self, obj, event):
+        if obj is not self.viewport():
+            return super().eventFilter(obj, event)
+        kind = event.type()
+        if kind == QEvent.Resize:
+            self.fit()
+        elif kind == QEvent.MouseButtonDblClick and event.button() == Qt.LeftButton and self.has_image():
+            self.pan = None
+            self.zoom_to(ZOOMS.index(1.5) if self.zoom == 0 else 0, event.position())
+            return True
+        elif kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton and self.pannable():
+            # Press and hold, then drag, to move a zoomed image inside the view.
+            self.pan = (event.position(), self.horizontalScrollBar().value(),
+                        self.verticalScrollBar().value())
+            self.update_cursor()
+            return True
+        elif kind == QEvent.MouseMove and self.pan is not None:
+            start, x, y = self.pan
+            moved = event.position() - start
+            self.horizontalScrollBar().setValue(x - round(moved.x()))
+            self.verticalScrollBar().setValue(y - round(moved.y()))
+            return True
+        elif kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton and self.pan:
+            self.pan = None
+            self.update_cursor()
+            return True
+        return super().eventFilter(obj, event)
 
 
 class ClaimWindow(QMainWindow):
@@ -186,12 +317,31 @@ class ClaimWindow(QMainWindow):
         review.addLayout(actions)
 
         evidence = panel("Evidence")
-        self.preview = PhotoPreview()
+        self.preview = EvidenceViewer()
         self.preview.setText("Select a row to see its page or photo")
         evidence.addWidget(self.preview, 1)
+        tools = QHBoxLayout()
+        self.zoom_label = label("", "detail")
+        tools.addWidget(self.zoom_label)
+        tools.addStretch()
+        self.viewer_buttons = []
+        for title, slot in (("Zoom out", lambda: self.preview.zoom_to(self.preview.zoom - 1)),
+                            ("Zoom in", lambda: self.preview.zoom_to(self.preview.zoom + 1)),
+                            ("Rotate", self.preview.rotate)):
+            b = button("", slot)
+            b.setFixedSize(38, 34)
+            b.setToolTip(title)
+            b.setAccessibleName(title)
+            tools.addWidget(b)
+            self.viewer_buttons.append(b)
+        self.zoom_out_btn, self.zoom_in_btn, self.rotate_btn = self.viewer_buttons
+        evidence.addLayout(tools)
         self.caption = label("", "detail")
         self.caption.setWordWrap(True)
         evidence.addWidget(self.caption)
+        self.preview.changed.connect(self.viewer_controls)
+        self.viewer_icons()
+        self.viewer_controls()
         split.setSizes([260, 640, 340])
         split.setStretchFactor(1, 1)
 
@@ -438,6 +588,29 @@ class ClaimWindow(QMainWindow):
         except Exception as exc:
             self.preview.display(QPixmap())
             self.caption.setText(f"Could not show this evidence: {exc}")
+
+    def viewer_icons(self):
+        colors = self.colors()
+        for b, path in zip(self.viewer_buttons, (
+                "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6",
+                "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6 M10 7v6",
+                "M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6")):
+            b.setIcon(line_icon(path, colors["ink"], colors["disabled"]))
+
+    def viewer_controls(self):
+        shown = self.preview.has_image()
+        self.zoom_out_btn.setEnabled(shown and self.preview.zoom > 0)
+        self.zoom_in_btn.setEnabled(shown and self.preview.zoom < len(ZOOMS) - 1)
+        self.rotate_btn.setEnabled(shown)
+        self.zoom_label.setText(f"{self.preview.percent()}%" if shown else "")
+
+    def restyle(self):
+        """Redraw the parts painted in theme colours after the theme changes."""
+        self.viewer_icons()
+        if self.reviews:
+            for review, row in zip(self.reviews, range(self.list.count())):
+                self.list.item(row).setIcon(self.state_dot(review))
+            self.refresh()
 
     def controls(self):
         idle = not self.busy()

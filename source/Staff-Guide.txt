@@ -1,5 +1,13 @@
 Autoglass Photo Sorter | Staff guide
 
+About this app
+Autoglass Photo Sorter does two jobs. First, it sorts the photos from a camera card into vehicle jobs by licence plate. You check and correct the jobs, then export verified copies into one folder per job. Second, under Claims, it reads scanned ICBC claim packets and matches each claim to that vehicle's exported photos. It checks the plate, VIN and odometer, confirms the packet has a till receipt and a packing slip, and files a verified copy of the claim with its photos.
+Photos and paperwork are read on this computer and are not sent anywhere. The app copies files and checks every copy. It never moves or deletes originals, except when you choose Clear card after a verified export.
+
+Open the app
+The app opens with a password screen. Enter the shop password and click Open. Ask the administrator if the password doesn't work. If the app can't reach the shop server where the password is kept, check the network connection and click Retry.
+To change the password, click Change password… on this screen. If no password has been set yet, the button reads Set password…. Only the administrator's Windows account can save a new password. Click Help on this screen to read this guide before you sign in.
+
 Import a batch
 Click Import. Choose a camera card, an extracted local folder or a server folder. Click Scan folder and confirm the JPEG count. The app reads the photos locally. Export your edits before importing another batch.
 
@@ -19,17 +27,22 @@ To combine two jobs, select the job to remove, click Merge, choose the destinati
 Export verified copies
 Click Export and choose a writable destination outside the import tree. Export includes every job, even when search is active. Each batch has its own folder. Repeat plates get separate folders. The app verifies the copies using SHA-256 and writes verified.csv. Clear card is available for a verified removable-card batch exported to another drive. Confirm only when ready to remove those originals.
 
-Open the app
-Enter the shop password and click Open. If the app can't reach the shop server, check the network connection and click Retry. Ask the administrator if the password doesn't work. To change the password, click Change password… on this screen. Only the administrator's Windows account can save a new password.
-
 Check claim paperwork
-Click Claims. Choose the folder of scanned claim PDFs, the folder of exported photos and the filed claims folder, then click Scan claims. Each claim appears as its claim number and last name. A claim marked Needs review lists what to check. PDFs without an ICBC claim form are listed last.
+Click Claims. At the top, click Choose… under each of the three folders. The app remembers them.
+Claim PDFs: the folder of scanned claim packets.
+Exported photos: the folder you export to from the main window, the one that holds the Batch folders. Don't choose a Batch or job folder inside it.
+Filed claims: the folder where finished claims are saved. Don't use the Claim PDFs folder.
+Click Scan claims. Each claim appears as its claim number and last name. A green dot means ready to file or already filed, amber means it needs review, and grey marks a PDF without an ICBC claim form. If a folder can't be found, it was moved or the server drive isn't connected. Reconnect the drive or choose the folder again.
 
 Review a claim
-Click a row to see the page or photo behind it on the right. Rows marked OK match. For a row marked Check, compare the form with the photo. Click Accept if it is right, or Correct… to enter the value printed on the form. If the till receipt or packing slip wasn't found, click Mark page… and enter its page number. When a plate has more than one visit, choose the right one under Job folder.
+Select a claim. The table compares the claim form with the photos and the packet. Rows marked OK match. For a row marked Check, compare the form with the evidence. Click Accept if it is right, or Correct… to enter the value printed on the form. A row marked Missing can't be accepted. The amber box under the table lists what to check.
+If the till receipt or packing slip wasn't found, click Mark page… and enter its page number. Click Open PDF to look through the whole packet. When a plate has more than one visit, choose the right one under Job folder. Choosing another job folder clears earlier Accept clicks.
+
+Inspect evidence
+Click a row to see the page or photo behind it on the right. Use the magnifying glasses under it to zoom; the zoom level shows on the left. Double-click a spot to zoom to 150% there, and double-click again to fit. Press and drag to move a zoomed page or photo. Click Rotate to turn a sideways page a quarter turn. Each row opens at fit size, upright.
 
 File a claim
-When the claim shows Ready to file, click File claim and confirm. The app copies the claim PDF and that visit's photos into a new folder named for the claim number and last name. It verifies every copy using SHA-256 and writes verified.csv and claim-review.csv. Nothing is moved or deleted. A filed claim shows Filed and can't be filed twice.
+When the box under the table turns green and reads Ready to file, click File claim and confirm. The app copies the claim PDF and that visit's photos into a new folder in Filed claims, named for the claim number and last name. It verifies every copy using SHA-256 and writes verified.csv and claim-review.csv. Nothing is moved or deleted. A filed claim shows Filed and can't be filed twice.
 
 Install or update
-Export any open review, close the app and uninstall the previous copy in Windows Settings > Apps > Installed apps. Run the new Windows x64 installer. Use the sun or moon button to change the theme. Click Help at the bottom right to reopen this guide.
+Export any open review, close the app and uninstall the previous copy in Windows Settings > Apps > Installed apps. Run the new Windows x64 installer. Use the sun or moon button to change the theme. Click Help at the bottom right of the main window, or on the password screen, to reopen this guide.

@@ -1,8 +1,16 @@
 """Launch screen: the shop password opens the app. There is no way past it without one."""
+from pathlib import Path
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout
-from shared.interface import app_icon, apply_theme, button, camera_mark, label
+from shared.interface import (GuideDialog, app_icon, apply_theme, button, camera_mark, label,
+    line_icon, theme_colors)
 from security import access
+
+GUIDE = Path(__file__).resolve().parents[2] / "Staff-Guide.txt"
+
+
+def current_theme():
+    return QSettings("Autoglass Photo Sorter", "Photo Sorter").value("appearance/theme")
 
 
 def password_field(name):
@@ -101,6 +109,13 @@ class UnlockDialog(QDialog):
         self.change_btn = button("Change password…", self.change, "small")
         buttons.addWidget(self.change_btn)
         buttons.addStretch()
+        # Help works before the password, so staff can read how to open the app.
+        self.help_btn = button("Help", self.show_help, "small")
+        colors = theme_colors(current_theme())
+        self.help_btn.setIcon(line_icon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z "
+                                        "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01",
+                                        colors["ink"], colors["disabled"]))
+        buttons.addWidget(self.help_btn)
         self.quit_btn = button("Quit", self.reject, "small")
         buttons.addWidget(self.quit_btn)
         layout.addLayout(buttons)
@@ -141,6 +156,9 @@ class UnlockDialog(QDialog):
             self.password.clear()
             self.message.setText("That password isn't right. Try again.")
 
+    def show_help(self):
+        GuideDialog(self, GUIDE, theme_colors(current_theme())).exec()
+
     def change(self):
         dialog = PasswordDialog(self, self.path, needs_current=self.kind == "ready")
         if dialog.exec() == QDialog.Accepted:
@@ -150,6 +168,5 @@ class UnlockDialog(QDialog):
 
 def unlock(config=access.CONFIG):
     """True once the shop password is entered. The app must not open otherwise."""
-    theme = QSettings("Autoglass Photo Sorter", "Photo Sorter").value("appearance/theme")
-    apply_theme("light" if theme == "light" else "dark")
+    apply_theme("light" if current_theme() == "light" else "dark")
     return UnlockDialog(config).exec() == QDialog.Accepted

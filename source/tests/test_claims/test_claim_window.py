@@ -4,7 +4,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 from claims.window import ClaimWindow
 from test_claims.test_paperwork import RECEIPT, SLIP, VIN, form_lines
@@ -165,6 +167,50 @@ class ClaimWindowTests(unittest.TestCase):
         main.claims_btn.click()
         self.assertTrue(main.claims.isVisible())
         main.claims.close()
+
+    def test_evidence_zoom_rotate_and_drag(self):
+        w, view = self.window, self.window.preview
+        self.app.processEvents()
+        self.assertFalse(w.rotate_btn.isEnabled())
+        wide = QPixmap(400, 200)
+        wide.fill(Qt.gray)
+        view.display(wide)
+        port, fitted = view.viewport().size(), view.image.size()
+        self.assertTrue(fitted.width() <= port.width() and fitted.height() <= port.height())
+        self.assertEqual(w.zoom_label.text(), "100%")
+        self.assertFalse(w.zoom_out_btn.isEnabled())
+        w.zoom_in_btn.click()
+        self.assertEqual(w.zoom_label.text(), "150%")
+        self.assertAlmostEqual(view.image.width(), fitted.width() * 1.5, delta=1)
+        w.zoom_out_btn.click()
+        self.assertEqual(view.image.size(), fitted)
+        # Double-click zooms to 150% at that point, and again returns to fit.
+        middle = QPoint(port.width() // 2, port.height() // 2)
+        QTest.mouseDClick(view.viewport(), Qt.LeftButton, pos=middle)
+        self.assertEqual(w.zoom_label.text(), "150%")
+        QTest.mouseDClick(view.viewport(), Qt.LeftButton, pos=middle)
+        self.assertEqual(w.zoom_label.text(), "100%")
+        # Dragging moves a zoomed image the same distance as the mouse.
+        for _ in range(4):
+            w.zoom_in_btn.click()
+        self.assertFalse(w.zoom_in_btn.isEnabled())
+        across, down = view.horizontalScrollBar(), view.verticalScrollBar()
+        x, y = across.value(), down.value()
+        QTest.mousePress(view.viewport(), Qt.LeftButton, pos=middle)
+        QTest.mouseMove(view.viewport(), middle - QPoint(40, 30))
+        QTest.mouseRelease(view.viewport(), Qt.LeftButton, pos=middle - QPoint(40, 30))
+        self.assertEqual((across.value(), down.value()), (x + 40, y + 30))
+        # Rotate turns the wide image upright at fit size; new evidence starts upright.
+        w.rotate_btn.click()
+        self.assertEqual(w.zoom_label.text(), "400%")
+        view.zoom_to(0)
+        self.assertGreater(view.image.height(), view.image.width())
+        view.display(wide)
+        self.assertEqual((view.zoom, view.turns), (0, 0))
+        self.assertGreater(view.image.width(), view.image.height())
+        view.setText("Nothing to show for this row")
+        self.assertFalse(w.rotate_btn.isEnabled())
+        self.assertEqual(w.zoom_label.text(), "")
 
 
 if __name__ == "__main__":

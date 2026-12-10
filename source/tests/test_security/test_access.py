@@ -6,7 +6,7 @@ from unittest.mock import patch
 from PySide6.QtWidgets import QApplication, QDialog
 from security import access
 from security.access import AccessError, check, password_file, read_record, set_password
-from security.unlock_dialog import PasswordDialog, UnlockDialog
+from security.unlock_dialog import GuideDialog, PasswordDialog, UnlockDialog
 
 
 class Base(unittest.TestCase):
@@ -141,6 +141,18 @@ class UnlockDialogTests(Base):
         dialog = UnlockDialog(self.base/"no-such.ini")
         self.assertEqual(self.shown(dialog), {"quit_btn"})
         self.assertIn("access.ini", dialog.message.text())
+
+    def test_help_is_available_before_signing_in(self):
+        set_password(self.path, "shop password")
+        for config in (self.config, self.base/"no-such.ini"):
+            dialog = UnlockDialog(config)
+            self.assertFalse(dialog.help_btn.isHidden())
+            opened = []
+            with patch.object(GuideDialog, "exec", lambda guide: opened.append(guide)):
+                dialog.help_btn.click()
+            guide, = opened
+            topics = [guide.topics.item(n).text() for n in range(guide.topics.count())]
+            self.assertEqual(topics[:2], ["About this app", "Open the app"])
 
     def test_first_password_then_change(self):
         dialog = UnlockDialog(self.config)
