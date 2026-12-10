@@ -1,7 +1,8 @@
 Autoglass Photo Sorter | Engineering handoff
 
 Contents
-src/ contains the Python application, Go launcher and automated tests.
+src/ contains the Python application and the Go launcher.
+tests/ contains the automated tests. run_tests.py runs all of them.
 packaging/ contains the installer build script and NSIS definition, and the
 portable single-file exe build script and launcher.
 runtime/ is the pinned, offline Windows x64 interpreter, third-party wheels,
@@ -37,9 +38,8 @@ Run from editable source on Windows
   dev-env\Scripts\python src\app.py
 
 Run tests
-  dev-env\Scripts\python -m unittest discover -s src
-  set QT_QPA_PLATFORM=offscreen
-  dev-env\Scripts\python src\test_ui_smoke.py
+  dev-env\Scripts\python run_tests.py
+This runs the unit tests in tests\, then the UI smoke test, off screen.
 The UI smoke test uses generated images and controlled recognition results
 to exercise scan, cancel, move, merge, split, rename, export, and re-import.
 
