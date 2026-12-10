@@ -230,6 +230,7 @@ class ClaimWindow(QMainWindow):
         top.addWidget(self.scan_btn)
         bar.addLayout(top)
         self.folders = {}
+        self.choose_buttons = []
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(4)
@@ -246,7 +247,9 @@ class ClaimWindow(QMainWindow):
             field.textChanged.connect(field.setToolTip)
             field.setText(self.settings.value(f"claims/{key}", "") or "")
             row.addWidget(field, 1)
-            row.addWidget(button("Choose…", lambda _=False, k=key, t=title: self.choose_folder(k, t), "small"))
+            choose = button("Choose…", lambda _=False, k=key, t=title: self.choose_folder(k, t), "small")
+            row.addWidget(choose)
+            self.choose_buttons.append(choose)
             grid.addLayout(row, 1, column)
             grid.setColumnStretch(column, 1)
             self.folders[key] = field
@@ -340,7 +343,7 @@ class ClaimWindow(QMainWindow):
         self.caption.setWordWrap(True)
         evidence.addWidget(self.caption)
         self.preview.changed.connect(self.viewer_controls)
-        self.viewer_icons()
+        self.icons()
         self.viewer_controls()
         split.setSizes([260, 640, 340])
         split.setStretchFactor(1, 1)
@@ -589,13 +592,21 @@ class ClaimWindow(QMainWindow):
             self.preview.display(QPixmap())
             self.caption.setText(f"Could not show this evidence: {exc}")
 
-    def viewer_icons(self):
+    def icons(self):
         colors = self.colors()
-        for b, path in zip(self.viewer_buttons, (
-                "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6",
-                "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6 M10 7v6",
-                "M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6")):
-            b.setIcon(line_icon(path, colors["ink"], colors["disabled"]))
+        # Scan and File claim sit on the accent fill, so they use the on-accent colour.
+        for b, path, ink in (
+                (self.scan_btn, "M3 7V5a2 2 0 0 1 2-2h2 M17 3h2a2 2 0 0 1 2 2v2 M21 17v2a2 2 0 0 1-2 2h-2 "
+                                "M7 21H5a2 2 0 0 1-2-2v-2 M7 12h10", "onaccent"),
+                (self.file_btn, "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M9 13l2 2 4-4", "onaccent"),
+                (self.edit_btn, "m3 16-1 5 5-1L20 8l-4-4Z M13 7l4 4", "ink"),
+                (self.accept_btn, "M20 6 9 17l-5-5", "ink"),
+                (self.open_btn, "M15 3h6v6 M10 14 21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "ink"),
+                *((b, "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z", "ink") for b in self.choose_buttons),
+                (self.zoom_out_btn, "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6", "ink"),
+                (self.zoom_in_btn, "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6 M10 7v6", "ink"),
+                (self.rotate_btn, "M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6", "ink")):
+            b.setIcon(line_icon(path, colors[ink], colors["disabled"]))
 
     def viewer_controls(self):
         shown = self.preview.has_image()
@@ -606,7 +617,7 @@ class ClaimWindow(QMainWindow):
 
     def restyle(self):
         """Redraw the parts painted in theme colours after the theme changes."""
-        self.viewer_icons()
+        self.icons()
         if self.reviews:
             for review, row in zip(self.reviews, range(self.list.count())):
                 self.list.item(row).setIcon(self.state_dot(review))

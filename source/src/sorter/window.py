@@ -2,8 +2,8 @@ import logging
 import time
 from collections import Counter
 from pathlib import Path
-from PySide6.QtCore import Qt, QThread, Signal, QSize, QSettings, QItemSelectionModel
-from PySide6.QtGui import QImageReader, QPixmap, QIcon, QPainter, QColor, QPen
+from PySide6.QtCore import Qt, QThread, Signal, QSize, QSettings, QItemSelectionModel, QPointF
+from PySide6.QtGui import QImageReader, QPixmap, QIcon, QPainter, QColor, QPen, QTransform
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QListWidgetItem, QFileDialog, QMessageBox, QInputDialog,
     QDialog, QMenu, QSplitter, QLineEdit, QScrollArea)
@@ -16,6 +16,9 @@ from sorter.review import Review
 from sorter.workflow import discover, export, clear_card, removable, plate_name
 
 review_log = logging.getLogger("photosorter.review")
+
+# Preview zoom steps, as multiples of the size that fits the view. Double-click goes to 150%.
+ZOOMS = (1, 1.5, 2, 3, 4, 5)
 
 
 class Task(QThread):
@@ -149,6 +152,7 @@ class Window(QMainWindow):
         image.addWidget(self.scroll,1)
         self.original = QPixmap()
         self.zoom_level = 0
+        self.turns = 0
         self.full_detail = False
         self.pan_start = None
         self.scroll.viewport().installEventFilter(self)
@@ -156,7 +160,8 @@ class Window(QMainWindow):
         tools.addStretch()
         self.viewer_buttons = []
         for title, slot in (("Previous photo",lambda:self.navigate(-1)),("Next photo",lambda:self.navigate(1)),
-                            ("Zoom out",lambda:self.zoom(-1)),("Zoom in",lambda:self.zoom(1))):
+                            ("Zoom out",lambda:self.zoom(-1)),("Zoom in",lambda:self.zoom(1)),
+                            ("Rotate",self.rotate_preview)):
             b = button("",slot)
             b.setFixedSize(38,34)
             b.setToolTip(title)
@@ -229,7 +234,9 @@ class Window(QMainWindow):
         visible = self.current_job() is not None
         self.rename_btn.setEnabled(edit and visible)
         row = self.files.currentRow()
-        for btn, active in zip(self.viewer_buttons,(row>0,0<=row<self.files.count()-1,self.zoom_level>0,not self.original.isNull() and self.zoom_level<5)):
+        shown = not self.original.isNull()
+        for btn, active in zip(self.viewer_buttons,(row>0,0<=row<self.files.count()-1,self.zoom_level>0,
+                                                    shown and self.zoom_level<len(ZOOMS)-1,shown)):
             btn.setEnabled(idle and active)
         multiple = len(self.review.jobs) > 1
         self.merge_btn.setEnabled(edit and multiple and visible)
@@ -351,6 +358,7 @@ class Window(QMainWindow):
     def show_photo(self,row):
         item = self.files.item(row)
         self.zoom_level = 0
+        self.turns = 0
         self.full_detail = False
         if item is None:
             self.original = QPixmap()
@@ -397,8 +405,8 @@ class Window(QMainWindow):
             self.files.scrollToItem(self.files.currentItem())
             self.files.setFocus(Qt.OtherFocusReason)
 
-    def zoom(self, step):
-        if not self.original.isNull() and 0 <= self.zoom_level + step <= 5:
+    def zoom(self, step, focus=None):
+        if not self.original.isNull() and 0 <= self.zoom_level + step < len(ZOOMS):
             if not self.full_detail:
                 item = self.files.currentItem()
                 reader = QImageReader(str(self.photos[item.data(Qt.UserRole)].path))
@@ -408,27 +416,37 @@ class Window(QMainWindow):
                     self.original = detail
                 self.full_detail = True
             self.zoom_level += step
-            self.fit_preview()
+            self.fit_preview(focus)
             self.controls()
 
-    def fit_preview(self):
+    def rotate_preview(self):
+        """Turn the preview a quarter turn clockwise. The photo file is not changed."""
+        if not self.original.isNull():
+            self.turns = (self.turns + 1) % 4
+            self.preview.resize(0, 0)
+            self.fit_preview()
+
+    def fit_preview(self, focus=None):
         if self.original.isNull():
             self.preview.adjustSize()
             self.update_pan_cursor()
             return
         view = self.scroll.viewport().size()
-        old = self.preview.size()
+        old = self.preview.geometry()
         across, down = self.scroll.horizontalScrollBar(), self.scroll.verticalScrollBar()
-        # Keep the same point of the photo in the middle of the view while zooming.
-        fx = (across.value() + view.width()/2) / old.width() if old.width() > view.width() else .5
-        fy = (down.value() + view.height()/2) / old.height() if old.height() > view.height() else .5
-        size = self.original.size().scaled(self.scroll.maximumViewportSize(),Qt.KeepAspectRatio)
-        size *= 1.4 ** self.zoom_level
-        pix = self.original.scaled(size,Qt.KeepAspectRatio,Qt.SmoothTransformation)
+        # Keep the same point of the photo under the focus (the middle of the view,
+        # or where it was double-clicked) while zooming.
+        focus = focus or QPointF(view.width()/2, view.height()/2)
+        fx = min(max((focus.x() - old.x()) / old.width(), 0), 1) if old.width() > 0 else .5
+        fy = min(max((focus.y() - old.y()) / old.height(), 0), 1) if old.height() > 0 else .5
+        source = self.original.transformed(QTransform().rotate(90*self.turns)) if self.turns else self.original
+        size = source.size().scaled(self.scroll.maximumViewportSize(),Qt.KeepAspectRatio)
+        size *= ZOOMS[self.zoom_level]
+        pix = source.scaled(size,Qt.KeepAspectRatio,Qt.SmoothTransformation)
         self.preview.setPixmap(pix)
         self.preview.resize(pix.size())
-        across.setValue(round(fx*pix.width() - view.width()/2))
-        down.setValue(round(fy*pix.height() - view.height()/2))
+        across.setValue(round(fx*pix.width() - focus.x()))
+        down.setValue(round(fy*pix.height() - focus.y()))
         self.update_pan_cursor()
 
     def pannable(self):
@@ -447,6 +465,11 @@ class Window(QMainWindow):
         kind = event.type()
         if kind == event.Type.Resize:
             self.fit_preview()
+        elif kind == event.Type.MouseButtonDblClick and event.button() == Qt.LeftButton and not self.original.isNull():
+            # Double-click zooms to 150% at that point; double-click again to fit.
+            self.pan_start = None
+            self.zoom(1 if self.zoom_level == 0 else -self.zoom_level, event.position())
+            return True
         elif kind == event.Type.MouseButtonPress and event.button() == Qt.LeftButton and self.pannable():
             # Press and hold, then drag, to move an enlarged photo inside the view.
             self.pan_start = (event.position(), self.scroll.horizontalScrollBar().value(),
@@ -484,7 +507,8 @@ class Window(QMainWindow):
                          (self.viewer_buttons[0],"M12 19l-7-7 7-7 M19 12H5"),
                          (self.viewer_buttons[1],"M5 12h14 M12 5l7 7-7 7"),
                          (self.viewer_buttons[2],"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6"),
-                         (self.viewer_buttons[3],"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6 M10 7v6")):
+                         (self.viewer_buttons[3],"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z m-2 5 6 6 M7 10h6 M10 7v6"),
+                         (self.viewer_buttons[4],"M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6")):
             btn.setIcon(line_icon(path, colors["ink"], colors["disabled"]))
         # Help sits on the accent fill, so its question mark uses the on-accent colour.
         self.help_btn.setIcon(line_icon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z "

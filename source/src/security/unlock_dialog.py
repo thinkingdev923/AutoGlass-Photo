@@ -106,18 +106,20 @@ class UnlockDialog(QDialog):
             layout.addWidget(b)
         layout.addSpacing(12)
         buttons = QHBoxLayout()
-        self.change_btn = button("Change password…", self.change, "small")
+        self.change_btn = button("Change Password", self.change, "small")
         buttons.addWidget(self.change_btn)
         buttons.addStretch()
         # Help works before the password, so staff can read how to open the app.
         self.help_btn = button("Help", self.show_help, "small")
-        colors = theme_colors(current_theme())
-        self.help_btn.setIcon(line_icon("M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z "
-                                        "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01",
-                                        colors["ink"], colors["disabled"]))
         buttons.addWidget(self.help_btn)
         self.quit_btn = button("Quit", self.reject, "small")
         buttons.addWidget(self.quit_btn)
+        colors = theme_colors(current_theme())
+        for b, path in ((self.change_btn, "M11 17a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z M10 14 21 3 M17 7l3 3 M15 9l2 2"),
+                        (self.help_btn, "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z "
+                                        "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01"),
+                        (self.quit_btn, "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4 M16 17l5-5-5-5 M21 12H9")):
+            b.setIcon(line_icon(path, colors["ink"], colors["disabled"]))
         layout.addLayout(buttons)
         try:
             self.path = access.password_file(config)
@@ -141,7 +143,7 @@ class UnlockDialog(QDialog):
         self.unlock_btn.setVisible(ready)
         self.retry_btn.setVisible(kind in ("unreachable", "unset", "damaged"))
         self.change_btn.setVisible(kind in ("ready", "unset", "damaged"))
-        self.change_btn.setText("Change password…" if ready else "Set password…")
+        self.change_btn.setText("Change Password" if ready else "Set Password")
         (self.password if ready else self.retry_btn if not self.retry_btn.isHidden() else self.quit_btn).setFocus()
 
     def unlock(self):

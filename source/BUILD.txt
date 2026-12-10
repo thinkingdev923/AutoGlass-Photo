@@ -129,7 +129,7 @@ the build compiles src/ with its sub-folders, not only the top level.
 Claims and password acceptance on Windows
 With access.ini pointing at a test server folder, start the app as an
 administrator and set a password, then as a staff account confirm that
-Change password… is refused. Disconnect the network and check Retry.
+Change Password is refused. Disconnect the network and check Retry.
 Change the password from a second workstation and check that an open
 session keeps working while a new start needs the new password. In
 Claims, scan a folder of claim PDFs, check each row against its page or

@@ -134,6 +134,28 @@ class PhotoSelectionTests(unittest.TestCase):
     def click_check(self,row):
         self.w.files.setCurrentRow(row)
 
+    def test_double_click_zoom_and_rotate(self):
+        w = self.w
+        self.app.processEvents()
+        port = w.scroll.viewport()
+        fitted = w.preview.size()
+        middle = port.rect().center()
+        # Double-click zooms to 150% at that point, and again returns to fit.
+        QTest.mouseDClick(port, Qt.LeftButton, pos=middle)
+        self.assertEqual(w.zoom_level, 1)
+        self.assertAlmostEqual(w.preview.width(), fitted.width() * 1.5, delta=2)
+        QTest.mouseDClick(port, Qt.LeftButton, pos=middle)
+        self.assertEqual(w.zoom_level, 0)
+        # Rotate turns only the preview, and the next photo starts upright.
+        rotate = w.viewer_buttons[4]
+        self.assertTrue(rotate.isEnabled())
+        rotate.click()
+        self.assertEqual(w.turns, 1)
+        self.assertGreater(fitted.width(), fitted.height())
+        self.assertGreater(w.preview.height(), w.preview.width())
+        w.viewer_buttons[1].click()
+        self.assertEqual(w.turns, 0)
+
     def test_search_navigation_zoom_help_and_duplicates(self):
         w = self.w
         for nav in (w.viewer_buttons[1],w.viewer_buttons[0]):

@@ -31,19 +31,19 @@ shows a message for IT and doesn't open.
 
 3. Set the first password
 Sign in to a workstation with the administrator's account and start the
-app. It shows "No shop password has been set yet". Click Set password…,
+app. It shows "No shop password has been set yet". Click Set Password,
 enter the new password twice (at least 8 characters) and click Save.
 Then enter it to open the app. Staff accounts can't save it.
 
 Change the password
-On the opening screen, click Change password…, enter the current
+On the opening screen, click Change Password, enter the current
 password and the new one twice, and click Save. This works only from the
 administrator's account. Workstations ask for the new password at their
 next start.
 
 Forgotten password
 Signed in as the administrator, delete password.json from the server
-folder. The app then offers Set password… again. Only accounts that can
+folder. The app then offers Set Password again. Only accounts that can
 delete files in that folder can do this.
 
 Troubleshooting

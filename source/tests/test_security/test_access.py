@@ -157,7 +157,7 @@ class UnlockDialogTests(Base):
     def test_first_password_then_change(self):
         dialog = UnlockDialog(self.config)
         self.assertEqual(dialog.kind, "unset")
-        self.assertEqual(dialog.change_btn.text(), "Set password…")
+        self.assertEqual(dialog.change_btn.text(), "Set Password")
         first = PasswordDialog(dialog, self.path, needs_current=False)
         first.new.setText("first password")
         first.confirm.setText("first passw0rd")
@@ -167,7 +167,7 @@ class UnlockDialogTests(Base):
         first.save_btn.click()
         self.assertEqual(first.result(), QDialog.Accepted)
         dialog.refresh()
-        self.assertEqual(dialog.change_btn.text(), "Change password…")
+        self.assertEqual(dialog.change_btn.text(), "Change Password")
         change = PasswordDialog(dialog, self.path, needs_current=True)
         change.current.setText("not it at all")
         change.new.setText("second password")

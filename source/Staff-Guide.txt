@@ -6,7 +6,7 @@ Photos and paperwork are read on this computer and are not sent anywhere. The ap
 
 Open the app
 The app opens with a password screen. Enter the shop password and click Open. Ask the administrator if the password doesn't work. If the app can't reach the shop server where the password is kept, check the network connection and click Retry.
-To change the password, click Change password… on this screen. If no password has been set yet, the button reads Set password…. Only the administrator's Windows account can save a new password. Click Help on this screen to read this guide before you sign in.
+To change the password, click Change Password on this screen. If no password has been set yet, the button reads Set Password. Only the administrator's Windows account can save a new password. Click Help on this screen to read this guide before you sign in.
 
 Import a batch
 Click Import. Choose a camera card, an extracted local folder or a server folder. Click Scan folder and confirm the JPEG count. The app reads the photos locally. Export your edits before importing another batch.
@@ -15,7 +15,7 @@ Find and review a job
 Search under Vehicle jobs by plate, job name or opening filename. Clear the search to see every job. Jobs marked “Check opening photo” appear first. Click Edit to name one or correct its plate.
 
 Inspect a photo
-Click a filename in Shooting order. Use the magnifying glasses to zoom, then press and drag the photo to inspect enlarged details. The preview arrows highlight the next or previous filename in the same job. Use the keyboard arrows to keep browsing.
+Click a filename in Shooting order. Use the magnifying glasses to zoom, then press and drag the photo to inspect enlarged details. Double-click a spot to zoom to 150% there, and double-click again to fit. Click Rotate to turn a sideways photo a quarter turn; the photo file isn't changed. The preview arrows highlight the next or previous filename in the same job. Use the keyboard arrows to keep browsing.
 
 Correct a misplaced photo
 Drag its filename onto the correct vehicle job and release when the row is outlined. One photo moves per drag. You can also right-click a filename and choose Move to Job. Compare opening filenames for repeat plates.
