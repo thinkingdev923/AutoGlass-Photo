@@ -1,0 +1,437 @@
+"""Claims window: reads claim PDFs and matches them to exported job photos for staff review."""
+from pathlib import Path
+from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl
+from PySide6.QtGui import QDesktopServices, QImage, QImageReader, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame, QHBoxLayout,
+    QHeaderView, QInputDialog, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
+    QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from interface import ActivityDialog, PhotoPreview, button, label
+from claims import match_claim, scan_claims
+from paperwork import clean
+
+STATUS = {"ok": "✓ OK", "check": "⚠ Check", "accepted": "✓ Accepted", "missing": "✗ Missing"}
+
+
+class Worker(QThread):
+    progress = Signal(int, int, str)
+
+    def __init__(self, operation):
+        super().__init__()
+        self.operation = operation
+        self.result = None
+        self.error = ""
+
+    def run(self):
+        try:
+            self.result = self.operation(self.progress.emit)
+        except Exception as exc:
+            self.error = str(exc) or type(exc).__name__
+
+
+def page_pixmap(path, number):
+    import pypdfium2 as pdfium
+    pdf = pdfium.PdfDocument(str(path))
+    try:
+        image = pdf[number - 1].render(scale=110/72).to_pil().convert("RGB")
+    finally:
+        pdf.close()
+    frame = QImage(image.tobytes(), image.width, image.height, 3*image.width, QImage.Format_RGB888)
+    return QPixmap.fromImage(frame.copy())
+
+
+def photo_pixmap(path):
+    reader = QImageReader(str(path))
+    reader.setAutoTransform(True)
+    return QPixmap.fromImage(reader.read())
+
+
+class ClaimWindow(QMainWindow):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Autoglass Claims")
+        self.resize(1240, 780)
+        self.settings = QSettings("Autoglass Photo Sorter", "Photo Sorter")
+        self.reviews = []
+        self.exports = None
+        self.task = None
+        self.activity = None
+        self.ocr = None
+        body = QWidget()
+        body.setObjectName("workspace")
+        self.setCentralWidget(body)
+        outer = QVBoxLayout(body)
+        outer.setContentsMargins(14, 14, 14, 10)
+        outer.setSpacing(10)
+        header = QFrame()
+        header.setObjectName("mast")
+        bar = QVBoxLayout(header)
+        bar.setContentsMargins(18, 14, 18, 14)
+        top = QHBoxLayout()
+        name = QVBoxLayout()
+        name.setSpacing(1)
+        name.addWidget(label("Claims", "title"))
+        name.addWidget(label("Match claim paperwork to exported job photos", "summary"))
+        top.addLayout(name, 1)
+        self.scan_btn = button("Scan claims", self.scan, "primary")
+        top.addWidget(self.scan_btn)
+        bar.addLayout(top)
+        self.folders = {}
+        for key, title in (("paperwork", "Claim PDFs"), ("exports", "Exported photos")):
+            row = QHBoxLayout()
+            caption = label(title, "detail")
+            caption.setMinimumWidth(110)
+            row.addWidget(caption)
+            field = QLineEdit(self.settings.value(f"claims/{key}", "") or "")
+            field.setReadOnly(True)
+            field.setPlaceholderText("Choose a folder")
+            field.setAccessibleName(f"{title} folder")
+            row.addWidget(field, 1)
+            row.addWidget(button("Choose…", lambda _=False, k=key, t=title: self.choose_folder(k, t)))
+            bar.addLayout(row)
+            self.folders[key] = field
+        outer.addWidget(header)
+
+        split = QSplitter(Qt.Horizontal)
+        split.setHandleWidth(8)
+        split.setChildrenCollapsible(False)
+        outer.addWidget(split, 1)
+
+        def panel(title):
+            frame = QFrame()
+            frame.setObjectName("card")
+            layout = QVBoxLayout(frame)
+            layout.setContentsMargins(12, 14, 12, 12)
+            layout.setSpacing(8)
+            layout.addWidget(label(title, "heading"))
+            split.addWidget(frame)
+            return layout
+
+        claims = panel("Claims")
+        self.list = QListWidget()
+        self.list.setAccessibleName("Claims")
+        claims.addWidget(self.list, 1)
+
+        review = panel("Review")
+        self.claim_title = label("Scan a folder of claim PDFs", "imageTitle")
+        review.addWidget(self.claim_title)
+        self.file_label = label("", "detail")
+        review.addWidget(self.file_label)
+        visit_row = QHBoxLayout()
+        visit_row.addWidget(label("Job folder", "detail"))
+        self.visit_box = QComboBox()
+        self.visit_box.setAccessibleName("Job folder for this claim")
+        visit_row.addWidget(self.visit_box, 1)
+        review.addLayout(visit_row)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Check", "Claim form", "Photos and packet", "Status"])
+        self.table.verticalHeader().hide()
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setWordWrap(False)
+        header_view = self.table.horizontalHeader()
+        for column, mode in enumerate((QHeaderView.ResizeToContents, QHeaderView.Stretch,
+                                       QHeaderView.Stretch, QHeaderView.ResizeToContents)):
+            header_view.setSectionResizeMode(column, mode)
+        review.addWidget(self.table, 1)
+        self.messages = label("", "detail")
+        self.messages.setWordWrap(True)
+        review.addWidget(self.messages)
+        actions = QHBoxLayout()
+        self.edit_btn = button("Correct…", self.edit_row)
+        self.accept_btn = button("Accept", self.accept_row)
+        self.open_btn = button("Open PDF", self.open_pdf)
+        for b in (self.edit_btn, self.accept_btn, self.open_btn):
+            actions.addWidget(b)
+        actions.addStretch()
+        review.addLayout(actions)
+
+        evidence = panel("Evidence")
+        self.preview = PhotoPreview()
+        self.preview.setText("Select a row to see its page or photo")
+        evidence.addWidget(self.preview, 1)
+        self.caption = label("", "detail")
+        self.caption.setWordWrap(True)
+        evidence.addWidget(self.caption)
+        split.setSizes([260, 560, 420])
+        split.setStretchFactor(1, 1)
+
+        self.status = label("Choose the claim PDF and exported photo folders, then scan.", "status")
+        self.status.setWordWrap(True)
+        outer.addWidget(self.status)
+        self.list.currentRowChanged.connect(self.show_review)
+        self.table.currentCellChanged.connect(self.row_changed)
+        self.visit_box.currentIndexChanged.connect(self.choose_visit)
+        self.controls()
+
+    # Tasks
+
+    def busy(self):
+        return self.task is not None
+
+    def work(self, operation, done, title, total=None):
+        task = Worker(operation)
+        self.task = task
+        self.controls()
+        self.status.setText(title)
+        self.activity = ActivityDialog(self, title, total)
+        self.activity.show()
+        task.progress.connect(lambda n, t, m: self.activity and self.activity.update_progress(n, t, m))
+
+        def finish():
+            self.task = None
+            self.activity.hide()
+            self.activity.deleteLater()
+            self.activity = None
+            if task.error:
+                self.status.setText(task.error)
+                QMessageBox.warning(self, "Claims", task.error)
+            else:
+                done(task.result)
+            self.controls()
+            task.deleteLater()
+        task.finished.connect(finish)
+        task.start()
+
+    def reader(self):
+        if self.ocr is None:
+            from paperwork import make_ocr
+            self.ocr = make_ocr()
+        return self.ocr
+
+    def closeEvent(self, event):
+        if self.busy():
+            event.ignore()
+        else:
+            super().closeEvent(event)
+
+    # Folders and scanning
+
+    def choose_folder(self, key, title):
+        folder = QFileDialog.getExistingDirectory(self, f"Choose the {title.lower()} folder",
+            self.folders[key].text(), QFileDialog.DontUseNativeDialog | QFileDialog.ShowDirsOnly)
+        if folder:
+            self.folders[key].setText(folder)
+            self.settings.setValue(f"claims/{key}", folder)
+
+    def scan(self):
+        paperwork, exports = (self.folders[k].text() for k in ("paperwork", "exports"))
+        if not paperwork or not exports:
+            QMessageBox.information(self, "Claims", "Choose both folders before scanning.")
+            return
+        if not Path(paperwork).is_dir() or not Path(exports).is_dir():
+            QMessageBox.warning(self, "Claims", "A chosen folder can't be found. Check the server connection.")
+            return
+        if exports != self.exports:
+            # Different photos: keep each claim's reading and edits, but look for its job again.
+            for review in self.reviews:
+                review.visits, review.visit = [], None
+        self.exports = exports
+        known = {r.path: r for r in self.reviews}
+
+        def run(progress):
+            return scan_claims(Path(paperwork), Path(exports), known, progress, self.reader())
+
+        def done(reviews):
+            current = self.current_review()
+            self.reviews = reviews
+            self.fill_list(current.path if current else None)
+            claims = sum(r.is_claim() for r in reviews)
+            ready = sum(r.ready() for r in reviews)
+            others = len(reviews) - claims
+            counted = f"{claims} {'claim' if claims == 1 else 'claims'}"
+            pdfs = f"{others} other {'PDF' if others == 1 else 'PDFs'} without a claim form"
+            self.status.setText(f"{counted} • {ready} ready to file • {claims - ready} need review"
+                                + (f" • {pdfs}" if others else "") + ".")
+        self.work(run, done, "Reading claims", None)
+
+    # Display
+
+    def fill_list(self, select=None):
+        self.list.blockSignals(True)
+        self.list.clear()
+        for review in self.reviews:
+            item = QListWidgetItem(f"{review.title()}\n{review.summary()}")
+            item.setToolTip(str(review.path))
+            self.list.addItem(item)
+        self.list.blockSignals(False)
+        rows = [r.path for r in self.reviews]
+        self.list.setCurrentRow(rows.index(select) if select in rows else 0 if rows else -1)
+        if not rows:
+            self.show_review(-1)
+
+    def current_review(self):
+        row = self.list.currentRow()
+        return self.reviews[row] if 0 <= row < len(self.reviews) else None
+
+    def current_row(self):
+        review, row = self.current_review(), self.table.currentRow()
+        if review is None or review.error or not review.is_claim() or row < 0:
+            return None
+        return review.rows()[row]
+
+    def refresh(self):
+        """Show the current claim again after an edit, keeping the selected row."""
+        row = self.table.currentRow()
+        item = self.list.currentItem()
+        review = self.current_review()
+        if item and review:
+            item.setText(f"{review.title()}\n{review.summary()}")
+        self.show_review(self.list.currentRow(), row)
+
+    def show_review(self, index, table_row=0):
+        review = self.current_review() if index >= 0 else None
+        self.table.blockSignals(True)
+        self.visit_box.blockSignals(True)
+        self.table.setRowCount(0)
+        self.visit_box.clear()
+        if review is None:
+            self.claim_title.setText("Scan a folder of claim PDFs")
+            self.file_label.clear()
+            self.messages.clear()
+        else:
+            self.claim_title.setText(review.title())
+            pages = f" • {review.page_count} pages" if review.page_count else ""
+            self.file_label.setText(f"{review.path.name}{pages} • {review.summary()}")
+            if review.error:
+                self.messages.setText(review.error)
+            elif not review.is_claim():
+                self.messages.setText("This PDF has no ICBC claim form, so it isn't a claim. "
+                                      "If it is a loose receipt or slip, scan it with its claim packet.")
+            else:
+                self.visit_box.addItem("Choose the job folder…")
+                for visit in review.visits:
+                    plate = "" if visit.exact else " (look-alike plate)"
+                    self.visit_box.addItem(f"{visit.folder.parent.name} / {visit.folder.name}{plate}")
+                if review.visit in review.visits:
+                    self.visit_box.setCurrentIndex(review.visits.index(review.visit) + 1)
+                rows = review.rows()
+                self.table.setRowCount(len(rows))
+                for r, row in enumerate(rows):
+                    for c, text in enumerate((row.name, row.form, row.evidence, STATUS[row.status])):
+                        cell = QTableWidgetItem(text)
+                        cell.setToolTip(row.message or text)
+                        self.table.setItem(r, c, cell)
+                notes = [f"• {row.message}" + (" (accepted)" if row.status == "accepted" else "")
+                         for row in rows if row.status != "ok"]
+                self.messages.setText("\n".join(notes) or "Everything matches. Ready to file.")
+        self.table.blockSignals(False)
+        self.visit_box.blockSignals(False)
+        if self.table.rowCount():
+            self.table.setCurrentCell(min(table_row, self.table.rowCount() - 1), 0)
+        self.show_evidence()
+        self.controls()
+
+    def row_changed(self, *_):
+        self.show_evidence()
+        self.controls()
+
+    def evidence(self, review, row):
+        """('page', number) or ('photo', path) that backs a row, or None."""
+        claim, visit = review.claim, review.visit
+        form = ("page", claim.pages[0]) if claim.pages else None
+        if row.key == "vin" and visit and visit.vins:
+            return "photo", visit.folder / visit.vins[0][0]
+        if row.key == "odometer" and visit and visit.odometers:
+            return "photo", visit.folder / visit.odometers[0][0]
+        if row.key == "receipt":
+            return ("page", review.receipts()[0]) if review.receipts() else None
+        if row.key == "slip":
+            return ("page", review.slips()[0][0]) if review.slips() else None
+        if row.key == "visit":
+            photos = sorted(p for p in visit.folder.iterdir()
+                            if p.suffix.lower() in {".jpg", ".jpeg"}) if visit else []
+            return ("photo", photos[0]) if photos else None
+        return form
+
+    def show_evidence(self):
+        review, row = self.current_review(), self.current_row()
+        shown = self.evidence(review, row) if row else None
+        if review and review.claim and not review.is_claim() and review.page_count:
+            shown = ("page", 1)
+        try:
+            if shown and shown[0] == "page":
+                self.preview.display(page_pixmap(review.path, shown[1]))
+                self.caption.setText(f"Page {shown[1]} of {review.path.name}")
+            elif shown:
+                self.preview.display(photo_pixmap(shown[1]))
+                self.caption.setText(f"{shown[1].name} in {shown[1].parent.name}")
+            else:
+                self.preview.display(QPixmap())
+                self.preview.setText("Nothing to show for this row")
+                self.caption.clear()
+        except Exception as exc:
+            self.preview.display(QPixmap())
+            self.caption.setText(f"Could not show this evidence: {exc}")
+
+    def controls(self):
+        idle = not self.busy()
+        review, row = self.current_review(), self.current_row()
+        self.scan_btn.setEnabled(idle)
+        self.edit_btn.setEnabled(idle and row is not None and row.key != "visit")
+        self.edit_btn.setText("Mark page…" if row and row.key in ("receipt", "slip") else "Correct…")
+        self.accept_btn.setEnabled(idle and row is not None and row.status == "check")
+        self.open_btn.setEnabled(idle and review is not None)
+        self.visit_box.setEnabled(idle and review is not None and bool(review.visits))
+
+    # Staff actions
+
+    def choose_visit(self, index):
+        review = self.current_review()
+        if review is None or review.error:
+            return
+        review.choose(review.visits[index - 1] if index > 0 else None)
+        self.refresh()
+
+    def accept_row(self):
+        review, row = self.current_review(), self.current_row()
+        if row and row.status == "check":
+            review.accept(row.key)
+            self.status.setText(f"Accepted the {row.name.lower()} for {review.title()}.")
+            self.refresh()
+
+    def edit_row(self):
+        review, row = self.current_review(), self.current_row()
+        if row is None or row.key == "visit":
+            return
+        if row.key in ("receipt", "slip"):
+            pages = review.receipts() if row.key == "receipt" else [p for p, _ in review.slips()]
+            page, ok = QInputDialog.getInt(
+                self, f"Mark the {row.name.lower()}",
+                f"Page of {review.path.name} that holds the {row.name.lower()} (0 clears it):",
+                pages[0] if pages else 0, 0, review.page_count)
+            if not ok:
+                return
+            marked = [] if not page else [page] if row.key == "receipt" else [(page, "marked by staff")]
+            review.edit(row.key, marked)
+            self.status.setText(f"Marked the {row.name.lower()} for {review.title()}.")
+            self.refresh()
+            return
+        text, ok = QInputDialog.getText(self, f"Correct the {row.name.lower()}",
+                                        f"{row.name} as printed on the claim form:",
+                                        QLineEdit.Normal, review.value(row.key))
+        if not ok:
+            return
+        value = " ".join(text.split()) if row.key == "last_name" else clean(row.key, text)
+        if not value:
+            QMessageBox.warning(self, "Claims", f"That doesn't look like a {row.name.lower()}.")
+            return
+        review.edit(row.key, value)
+        self.status.setText(f"Corrected the {row.name.lower()} for {review.title()}. "
+                            f"The form read {getattr(review.claim, row.key) or 'nothing'}.")
+        if row.key == "plate":
+            exports = Path(self.exports or self.folders["exports"].text())
+
+            def rematch(progress):
+                return match_claim(review.effective_claim(), exports, self.reader(), progress)
+
+            def matched(visits):
+                review.set_visits(visits)
+                self.refresh()
+            self.work(rematch, matched, "Finding job photos")
+        self.refresh()
+
+    def open_pdf(self):
+        review = self.current_review()
+        if review:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(review.path)))

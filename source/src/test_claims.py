@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from PIL import Image
-from claims import (compare_odometer, compare_vin, find_visits, folder_plate, match_claim,
+from claims import (ClaimReview, Visit, compare_odometer, compare_vin, find_visits, folder_plate, match_claim,
                     photo_odometers, photo_vins, plate_key)
 from paperwork import Claim, Line
 
@@ -84,6 +84,70 @@ class PhotoTextTests(unittest.TestCase):
         self.assertEqual(compare_odometer("57891", [("d.jpg", "57990")])[0], "mismatch")
         self.assertEqual(compare_odometer("", [("d.jpg", "57990")])[0], "mismatch")
         self.assertEqual(compare_odometer("57891", [])[0], "unread")
+
+
+class ReviewTests(unittest.TestCase):
+    def review(self, **changes):
+        claim = Claim(claim="TEST123-4", insured="SAMPLE, JANE", last_name="Sample", plate="ABC123",
+                      vin=VIN, odometer="57891", pages=[1], receipts=[2], slips=[(3, "IGD")])
+        for key, value in changes.items():
+            setattr(claim, key, value)
+        review = ClaimReview(Path("a.pdf"), (), claim, 3)
+        good = Visit(Path("Batch-1/ABC123"), "ABC123", True, [("v.jpg", VIN)], [("o.jpg", "57891")])
+        review.set_visits([good])
+        return review
+
+    def statuses(self, review):
+        return {row.key: row.status for row in review.rows() if row.status != "ok"}
+
+    def test_complete_claim_is_ready(self):
+        review = self.review()
+        self.assertTrue(review.ready())
+        self.assertEqual(review.summary(), "Ready to file")
+        self.assertEqual(review.title(), "TEST123-4 - Sample")
+
+    def test_correction_clears_a_disagreement_and_keeps_the_reading(self):
+        review = self.review(conflicts={"plate": "ABC123 (page 1), A8C123 (page 9)"})
+        self.assertEqual(self.statuses(review), {"plate": "check"})
+        review.edit("plate", "ABC123")
+        self.assertTrue(review.ready())
+        review.edit("odometer", "60000")
+        self.assertEqual(self.statuses(review), {"odometer": "check"})
+        self.assertEqual(review.claim.odometer, "57891")
+
+    def test_business_name_and_lookalike_plate_need_a_check(self):
+        review = self.review(insured="SAMPLE LOGGING LTD", last_name="Sample Logging Ltd")
+        self.assertEqual(self.statuses(review), {"last_name": "check"})
+        review.edit("last_name", "Sample Logging")
+        self.assertTrue(review.ready())
+        review.choose(Visit(Path("Batch-1/A8C123"), "A8C123", False, [("v.jpg", VIN)],
+                            [("o.jpg", "57891")]))
+        self.assertIn("look-alike", next(r for r in review.rows() if r.key == "plate").message)
+
+    def test_missing_paperwork_or_folder_cannot_be_accepted(self):
+        review = self.review(receipts=[])
+        review.accept("receipt")
+        self.assertEqual(self.statuses(review), {"receipt": "missing"})
+        review.edit("receipt", [2])
+        self.assertTrue(review.ready())
+        review.choose(None)
+        self.assertEqual(self.statuses(review), {"visit": "missing"})
+
+    def test_acceptance_belongs_to_the_chosen_folder(self):
+        review = self.review()
+        close = Visit(Path("Batch-2/ABC123"), "ABC123", True, [("v.jpg", VIN)], [("o.jpg", "57891.7")])
+        review.choose(close)
+        review.accept("odometer")
+        self.assertTrue(review.ready())
+        review.choose(review.visits[0])
+        review.choose(close)
+        self.assertEqual(self.statuses(review), {"odometer": "check"})
+
+    def test_two_vin_matches_leave_the_choice_to_staff(self):
+        review = self.review()
+        visits = [Visit(Path(f"Batch-{i}/ABC123"), "ABC123", True, [("v.jpg", VIN)], []) for i in (1, 2)]
+        review.set_visits(visits)
+        self.assertIsNone(review.visit)
 
 
 class MatchTests(unittest.TestCase):

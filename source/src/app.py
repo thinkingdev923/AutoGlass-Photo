@@ -54,6 +54,7 @@ class Window(QMainWindow):
         self.setWindowIcon(app_icon())
         self.activity = None
         self.review_dialog = None
+        self.claims = None
         self.photo_actions = QMenu(self)
         self.move_actions = self.photo_actions.addMenu("Move to Job")
         self.split_action = self.photo_actions.addAction("Split a Job")
@@ -88,6 +89,9 @@ class Window(QMainWindow):
         bar.addWidget(self.theme_btn)
         bar.addWidget(self.open_btn)
         bar.addWidget(self.export_btn)
+        self.claims_btn = button("Claims", self.open_claims)
+        bar.addSpacing(12)
+        bar.addWidget(self.claims_btn)
         outer.addWidget(header)
         split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(8)
@@ -467,7 +471,7 @@ class Window(QMainWindow):
     def action_icons(self):
         style = self.style()
         for btn, symbol in ((self.open_btn,"DialogOpenButton"),(self.export_btn,"DialogSaveButton"),
-                            (self.clear_btn,"TrashIcon")):
+                            (self.claims_btn,"FileIcon"),(self.clear_btn,"TrashIcon")):
             btn.setIcon(style.standardIcon(getattr(QStyle,"SP_"+symbol)))
         colors = theme_colors(self.theme)
         for btn,path in ((self.rename_btn,"m3 16-1 5 5-1L20 8l-4-4Z M13 7l4 4"),
@@ -652,8 +656,16 @@ class Window(QMainWindow):
             self.status.setText(f"Cleared {count} verified photos from the card.")
         self.work(lambda _:clear_card(self.root,self.records,self.photos,self.cleared),done,"Checking card copies")
 
+    def open_claims(self):
+        if self.claims is None:
+            from claim_window import ClaimWindow
+            self.claims = ClaimWindow(self)
+        self.claims.showNormal()
+        self.claims.raise_()
+        self.claims.activateWindow()
+
     def closeEvent(self,event):
-        if self.task or self.review_dialog is not None:
+        if self.task or self.review_dialog is not None or (self.claims and self.claims.busy()):
             event.ignore()
         elif self.corrections and not self.exported:
             answer = QMessageBox.question(self,"Close review?",

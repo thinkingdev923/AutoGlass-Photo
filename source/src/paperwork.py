@@ -57,6 +57,8 @@ class Claim:
     pages: list = field(default_factory=list)
     receipts: list = field(default_factory=list)
     slips: list = field(default_factory=list)
+    declined: list = field(default_factory=list)
+    conflicts: dict = field(default_factory=dict)
     problems: list = field(default_factory=list)
 
 
@@ -198,6 +200,7 @@ def combine(forms):
         setattr(claim, key, max(counts, key=counts.get))
         if len(counts) > 1:
             seen = ", ".join(f"{v} (page {p})" for p, v in found)
+            claim.conflicts[key] = seen
             if key == "claim":
                 claim.problems.append(f"This PDF may hold more than one claim: {seen}.")
             else:
@@ -239,6 +242,7 @@ def check_packet(pages):
         if status == "approved":
             claim.receipts.append(n)
         elif status == "declined":
+            claim.declined.append(n)
             claim.problems.append(f"The card receipt on page {n} looks declined or cancelled.")
         supplier = slip_supplier(lines)
         if supplier:
