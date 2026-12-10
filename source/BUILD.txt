@@ -1,0 +1,90 @@
+Autoglass Photo Sorter | Engineering handoff
+
+Contents
+src/ contains the Python application, Go launcher and automated tests.
+packaging/ contains the installer build script and NSIS definition, and the
+portable single-file exe build script and launcher.
+runtime/ is the pinned, offline Windows x64 interpreter, third-party wheels,
+recognition models and third-party licence files from the tested distribution.
+Staff-Guide.txt is the guide installed with the app.
+
+Build the installer on Windows
+Install CPython 3.11 x64 (developer tools), Go and NSIS 3.11. Put go.exe
+and makensis.exe on PATH. Open Command Prompt in the extracted source folder:
+  py -3.11 packaging\build_installer.py --runtime runtime --output dist
+Use a fresh output directory for each build. The output installer is
+dist\Autoglass-Photo-Sorter-Setup-x64.exe. The build checks bytecode
+compatibility against the bundled runtime and compiles application modules
+for the installer. All photo processing stays on the workstation.
+
+Build the portable single-file exe on Windows
+Needs Go on PATH (or pass --go). Any CPython 3.11 works, including the bundled
+runtime. From the source folder:
+  runtime\python.exe packaging\build_portable.py
+The output is dist\Autoglass-Photo-Sorter-Portable-x64.exe, one file that runs
+without installing. On first start it unpacks the runtime and the compiled app
+once into %LOCALAPPDATA%\Autoglass Photo Sorter\Portable, then reuses them
+(set PHOTOSORTER_CACHE_DIR to use another folder). A build that changes only
+src\ or Staff-Guide.txt unpacks just the small app archive, and folders from
+older builds are removed once no running copy uses them. build\portable keeps
+the runtime archive between builds. The launcher is packaging\portable_launcher.go.
+
+Run from editable source on Windows
+  py -3.11 -m venv dev-env
+  dev-env\Scripts\python -m pip install -r src\requirements.txt
+  dev-env\Scripts\python src\app.py
+
+Run tests
+  dev-env\Scripts\python -m unittest discover -s src
+  set QT_QPA_PLATFORM=offscreen
+  dev-env\Scripts\python src\test_ui_smoke.py
+The UI smoke test uses generated images and controlled recognition results
+to exercise scan, cancel, move, merge, split, rename, export, and re-import.
+
+Review and export
+Recognition proposes contiguous groups at import. The review model then
+stores each job's explicit list of original shooting-order indices.
+Moving photos can make a job non-contiguous. Export checks every index is
+assigned exactly once and writes verified.csv in original shooting order.
+Separate jobs can share a plate name, including across repeat visits.
+Each export verifies a temporary batch on the destination volume before
+publishing the batch folder. Card cleanup operates on the verified source
+list and rechecks copies. A partially completed clear can be retried in
+the same session after resolving the device error.
+
+Deployment acceptance
+On a shop Windows 11 x64 workstation, install as a normal user. Use a fresh
+batch from a duplicate card and check the folder scan count. Move photos
+to a non-adjacent job, merge a duplicate, keep a genuine repeat separate,
+then export to the intended server share. Compare the count and the folders,
+and import a second batch without restarting. Verify any card-clearing
+trial on expendable copies and confirm unrelated card files remain. Test
+uninstall from Windows Settings. Staff review edits are held in memory.
+
+Installer appearance
+The installer and uninstaller load packaging/SetupTheme.dll from the NSIS
+plugin bundle. The matching editable source is packaging/SetupTheme.c.
+To rebuild that DLL with Zig, from the project root run:
+  zig cc -target x86-windows-gnu -Os -s -shared packaging/SetupTheme.c -lcomctl32 -luxtheme -lgdi32 -luser32 -o packaging/SetupTheme.dll
+The NSIS host uses a 32-bit DLL, and installs the 64-bit application runtime.
+
+Review appearance and Windows icons
+The theme switch stores appearance/theme in the current user's settings.
+The Move to Job submenu, merge dialog and single-photo drag-and-drop share the
+existing-job move handler. The Split a Job menu item and the Split a job
+button share one split handler (Window.split_at): both move the chosen photo
+and every later photo in its job into a new job, preserving the order of
+every job. Neither is available on a job's opening photo.
+The launcher, Qt application, installer and uninstaller use src/autoglass.ico.
+The included packaging/icon_windows_amd64.syso embeds it in the Go launcher.
+To edit the mark, change packaging/autoglass.svg. Run the following commands
+from the project root in the Python development environment:
+  python packaging/make_icon.py
+  go install github.com/akavel/rsrc@v0.10.2
+  rsrc -arch amd64 -ico src/autoglass.ico -o packaging/icon_windows_amd64.syso
+The installer build uses the checked-in ico and syso directly.
+
+Review acceptance on Windows
+Drag one filename to another job. Filter the jobs by a partial plate or opening
+filename. Check preview navigation, keyboard focus, zoom, and Help. Try splitting
+with a duplicate name and then a unique name. Export and check all assignments.

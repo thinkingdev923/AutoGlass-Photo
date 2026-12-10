@@ -1,0 +1,23 @@
+Autoglass Photo Sorter | Staff guide
+
+Import a batch
+Click Import. Choose a camera card, an extracted local folder or a server folder. Click Scan folder and confirm the JPEG count. The app reads the photos locally. Export your edits before importing another batch.
+
+Find and review a job
+Search under Vehicle jobs by plate, job name or opening filename. Clear the search to see every job. Jobs marked “Check opening photo” appear first. Click Edit to name one or correct its plate.
+
+Inspect a photo
+Click a filename in Shooting order. Use the magnifying glasses to zoom, then press and drag the photo to inspect enlarged details. The preview arrows highlight the next or previous filename in the same job. Use the keyboard arrows to keep browsing.
+
+Correct a misplaced photo
+Drag its filename onto the correct vehicle job and release when the row is outlined. One photo moves per drag. You can also right-click a filename and choose Move to Job. Compare opening filenames for repeat plates.
+
+Split or merge jobs
+Select a photo and click Split a job, or right-click it and choose Split a Job. The photo and all later photos in that job move to a new job. Enter a unique folder name and click Create Job. A red message means the name is already in use. Cancel or close the dialog to keep your assignments.
+To combine two jobs, select the job to remove, click Merge, choose the destination and confirm. Keep separate visits to the same vehicle as separate jobs.
+
+Export verified copies
+Click Export and choose a writable destination outside the import tree. Export includes every job, even when search is active. Each batch has its own folder. Repeat plates get separate folders. The app verifies the copies using SHA-256 and writes verified.csv. Clear card is available for a verified removable-card batch exported to another drive. Confirm only when ready to remove those originals.
+
+Install or update
+Export any open review, close the app and uninstall the previous copy in Windows Settings > Apps > Installed apps. Run the new Windows x64 installer. Use the sun or moon button to change the theme. Click Help at the bottom right to reopen this guide.
