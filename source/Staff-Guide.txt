@@ -28,7 +28,7 @@ Export verified copies
 Click Export and choose a writable destination outside the import tree. Export includes every job, even when search is active. Each batch has its own folder. Repeat plates get separate folders. The app verifies the copies using SHA-256 and writes verified.csv. Clear card is available for a verified removable-card batch exported to another drive. Confirm only when ready to remove those originals.
 
 Check claim paperwork
-Click Claims. At the top, click Choose… under each of the three folders. The app remembers them.
+Click Claims. At the top, click Choose under each of the three folders. The app remembers them.
 Claim PDFs: the folder of scanned claim packets.
 Exported photos: the folder you export to from the main window, the one that holds the Batch folders. Don't choose a Batch or job folder inside it.
 Filed claims: the folder where finished claims are saved. Don't use the Claim PDFs folder.

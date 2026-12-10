@@ -247,7 +247,7 @@ class ClaimWindow(QMainWindow):
             field.textChanged.connect(field.setToolTip)
             field.setText(self.settings.value(f"claims/{key}", "") or "")
             row.addWidget(field, 1)
-            choose = button("Choose…", lambda _=False, k=key, t=title: self.choose_folder(k, t), "small")
+            choose = button("Choose", lambda _=False, k=key, t=title: self.choose_folder(k, t), "small")
             row.addWidget(choose)
             self.choose_buttons.append(choose)
             grid.addLayout(row, 1, column)
