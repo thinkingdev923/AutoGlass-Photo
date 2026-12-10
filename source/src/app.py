@@ -687,6 +687,9 @@ if __name__ == "__main__":
     QApplication.setAttribute(Qt.AA_DontUseNativeDialogs)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    from unlock_dialog import unlock
+    if not unlock():
+        sys.exit(0)
     win = Window()
     win.showNormal()
     win.raise_()
