@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, QThread, Signal, QSize, QSettings, QItemSelection
 from PySide6.QtGui import QImageReader, QPixmap, QIcon, QPainter, QColor, QPen
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QListWidgetItem, QFileDialog, QMessageBox, QInputDialog,
-    QDialog, QMenu, QSplitter, QLineEdit, QStyle, QScrollArea)
+    QDialog, QMenu, QSplitter, QLineEdit, QScrollArea)
 from PySide6.QtWidgets import QFrame
 from shared.interface import (ActivityDialog, GuideDialog, apply_theme, app_icon, button, camera_mark, label,
                        line_icon, theme_colors, theme_icon)
@@ -468,12 +468,15 @@ class Window(QMainWindow):
         return super().eventFilter(obj,event)
 
     def action_icons(self):
-        style = self.style()
-        for btn, symbol in ((self.open_btn,"DialogOpenButton"),(self.export_btn,"DialogSaveButton"),
-                            (self.claims_btn,"FileIcon"),(self.clear_btn,"TrashIcon")):
-            btn.setIcon(style.standardIcon(getattr(QStyle,"SP_"+symbol)))
         colors = theme_colors(self.theme)
-        for btn,path in ((self.rename_btn,"m3 16-1 5 5-1L20 8l-4-4Z M13 7l4 4"),
+        # Import sits on the accent fill and Clear card is a warning, so each takes that colour.
+        self.open_btn.setIcon(line_icon("M12 3v12 m-4-4 4 4 4-4 M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
+                                        colors["onaccent"], colors["disabled"]))
+        self.clear_btn.setIcon(line_icon("M3 6h18 M8 6V4h8v2 M6 6l1 15h10l1-15 M10 11v6 M14 11v6",
+                                         colors["danger"], colors["disabled"]))
+        for btn,path in ((self.export_btn,"M12 15V3 m-4 4 4-4 4 4 M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"),
+                         (self.claims_btn,"M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z M14 3v6h6 M8 13h8 M8 17h5"),
+                         (self.rename_btn,"m3 16-1 5 5-1L20 8l-4-4Z M13 7l4 4"),
                          (self.merge_btn,"M5 3v4c0 5 12 4 12 10v4 M17 3v18 m-4-4 4 4 4-4"),
                          (self.split_btn,"M12 21v-4c0-5-7-5-7-10V3 m-3 3 3-3 3 3 M12 17c0-5 7-5 7-10V3 m-3 3 3-3 3 3"),
                          (self.viewer_buttons[0],"M12 19l-7-7 7-7 M19 12H5"),

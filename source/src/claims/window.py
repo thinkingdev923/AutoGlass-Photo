@@ -1,17 +1,33 @@
 """Claims window: reads claim PDFs and matches them to exported job photos for staff review."""
 from pathlib import Path
 from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl
-from PySide6.QtGui import QDesktopServices, QImage, QImageReader, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame, QHBoxLayout,
-    QHeaderView, QInputDialog, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
-    QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
-from shared.interface import ActivityDialog, PhotoPreview, button, label
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QImageReader, QPainter, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame, QGridLayout,
+    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QMainWindow, QMessageBox, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from shared.interface import ActivityDialog, PhotoPreview, button, camera_mark, label, theme_colors
 from claims.filing import claim_folder_name, file_claim, filed_folder
 from claims.matching import match_claim
 from claims.review import scan_claims
 from claims.paperwork import clean
 
 STATUS = {"ok": "✓ OK", "check": "⚠ Check", "accepted": "✓ Accepted", "missing": "✗ Missing"}
+# Theme colour for each row status.
+TONE = {"ok": "ok", "check": "warn", "accepted": "ok", "missing": "danger"}
+
+
+def dot(color):
+    """A small filled circle that marks a claim's state in the list."""
+    pix = QPixmap(20, 20)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(color))
+    painter.drawEllipse(4, 4, 12, 12)
+    painter.end()
+    pix.setDevicePixelRatio(2)
+    return QIcon(pix)
 
 
 class Worker(QThread):
@@ -68,7 +84,12 @@ class ClaimWindow(QMainWindow):
         header.setObjectName("mast")
         bar = QVBoxLayout(header)
         bar.setContentsMargins(18, 14, 18, 14)
+        bar.setSpacing(12)
         top = QHBoxLayout()
+        mark = QLabel()
+        mark.setPixmap(camera_mark())
+        top.addWidget(mark)
+        top.addSpacing(6)
         name = QVBoxLayout()
         name.setSpacing(1)
         name.addWidget(label("Claims", "title"))
@@ -78,20 +99,27 @@ class ClaimWindow(QMainWindow):
         top.addWidget(self.scan_btn)
         bar.addLayout(top)
         self.folders = {}
-        for key, title in (("paperwork", "Claim PDFs"), ("exports", "Exported photos"),
-                           ("filed", "Filed claims")):
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(4)
+        for column, (key, title) in enumerate((("paperwork", "Claim PDFs"), ("exports", "Exported photos"),
+                                               ("filed", "Filed claims"))):
+            grid.addWidget(label(title, "fieldCaption"), 0, column)
             row = QHBoxLayout()
-            caption = label(title, "detail")
-            caption.setMinimumWidth(110)
-            row.addWidget(caption)
-            field = QLineEdit(self.settings.value(f"claims/{key}", "") or "")
+            row.setSpacing(6)
+            field = QLineEdit()
+            field.setObjectName("path")
             field.setReadOnly(True)
             field.setPlaceholderText("Choose a folder")
             field.setAccessibleName(f"{title} folder")
+            field.textChanged.connect(field.setToolTip)
+            field.setText(self.settings.value(f"claims/{key}", "") or "")
             row.addWidget(field, 1)
-            row.addWidget(button("Choose…", lambda _=False, k=key, t=title: self.choose_folder(k, t)))
-            bar.addLayout(row)
+            row.addWidget(button("Choose…", lambda _=False, k=key, t=title: self.choose_folder(k, t), "small"))
+            grid.addLayout(row, 1, column)
+            grid.setColumnStretch(column, 1)
             self.folders[key] = field
+        bar.addLayout(grid)
         outer.addWidget(header)
 
         split = QSplitter(Qt.Horizontal)
@@ -112,6 +140,7 @@ class ClaimWindow(QMainWindow):
         claims = panel("Claims")
         self.list = QListWidget()
         self.list.setAccessibleName("Claims")
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         claims.addWidget(self.list, 1)
 
         review = panel("Review")
@@ -132,13 +161,18 @@ class ClaimWindow(QMainWindow):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setWordWrap(False)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         header_view = self.table.horizontalHeader()
+        header_view.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header_view.setHighlightSections(False)
         for column, mode in enumerate((QHeaderView.ResizeToContents, QHeaderView.Stretch,
                                        QHeaderView.Stretch, QHeaderView.ResizeToContents)):
             header_view.setSectionResizeMode(column, mode)
         review.addWidget(self.table, 1)
-        self.messages = label("", "detail")
+        self.messages = label("", "notice")
         self.messages.setWordWrap(True)
+        self.messages.hide()
         review.addWidget(self.messages)
         actions = QHBoxLayout()
         self.edit_btn = button("Correct…", self.edit_row)
@@ -158,7 +192,7 @@ class ClaimWindow(QMainWindow):
         self.caption = label("", "detail")
         self.caption.setWordWrap(True)
         evidence.addWidget(self.caption)
-        split.setSizes([260, 560, 420])
+        split.setSizes([260, 640, 340])
         split.setStretchFactor(1, 1)
 
         self.status = label("Choose the claim PDF and exported photo folders, then scan.", "status")
@@ -263,6 +297,7 @@ class ClaimWindow(QMainWindow):
         for review in self.reviews:
             item = QListWidgetItem(f"{review.title()}\n{review.summary()}")
             item.setToolTip(str(review.path))
+            item.setIcon(self.state_dot(review))
             self.list.addItem(item)
         self.list.blockSignals(False)
         rows = [r.path for r in self.reviews]
@@ -287,7 +322,26 @@ class ClaimWindow(QMainWindow):
         review = self.current_review()
         if item and review:
             item.setText(f"{review.title()}\n{review.summary()}")
+            item.setIcon(self.state_dot(review))
         self.show_review(self.list.currentRow(), row)
+
+    def colors(self):
+        return theme_colors(self.settings.value("appearance/theme"))
+
+    def state_dot(self, review):
+        """Green when ready or filed, amber when it needs review, grey when it isn't a claim."""
+        if review.error or not review.is_claim():
+            tone = "fieldline"
+        else:
+            tone = "ok" if review.filed or review.ready() else "warn"
+        return dot(self.colors()[tone])
+
+    def show_notes(self, text, good=False):
+        self.messages.setText(text)
+        self.messages.setObjectName("noticeOk" if good else "notice")
+        self.messages.style().unpolish(self.messages)
+        self.messages.style().polish(self.messages)
+        self.messages.setVisible(bool(text))
 
     def show_review(self, index, table_row=0):
         review = self.current_review() if index >= 0 else None
@@ -298,16 +352,16 @@ class ClaimWindow(QMainWindow):
         if review is None:
             self.claim_title.setText("Scan a folder of claim PDFs")
             self.file_label.clear()
-            self.messages.clear()
+            self.show_notes("")
         else:
             self.claim_title.setText(review.title())
             pages = f" • {review.page_count} pages" if review.page_count else ""
             self.file_label.setText(f"{review.path.name}{pages} • {review.summary()}")
             if review.error:
-                self.messages.setText(review.error)
+                self.show_notes(review.error)
             elif not review.is_claim():
-                self.messages.setText("This PDF has no ICBC claim form, so it isn't a claim. "
-                                      "If it is a loose receipt or slip, scan it with its claim packet.")
+                self.show_notes("This PDF has no ICBC claim form, so it isn't a claim. "
+                                "If it is a loose receipt or slip, scan it with its claim packet.")
             else:
                 self.visit_box.addItem("Choose the job folder…")
                 for visit in review.visits:
@@ -317,16 +371,25 @@ class ClaimWindow(QMainWindow):
                     self.visit_box.setCurrentIndex(review.visits.index(review.visit) + 1)
                 rows = review.rows()
                 self.table.setRowCount(len(rows))
+                colors = self.colors()
+                strong = QFont(self.table.font())
+                strong.setBold(True)
                 for r, row in enumerate(rows):
                     for c, text in enumerate((row.name, row.form, row.evidence, STATUS[row.status])):
                         cell = QTableWidgetItem(text)
                         cell.setToolTip(row.message or text)
+                        if c == 0:
+                            cell.setForeground(QColor(colors["muted"]))
+                        if c == 3:
+                            cell.setForeground(QColor(colors[TONE[row.status]]))
+                            cell.setFont(strong)
                         self.table.setItem(r, c, cell)
                 notes = [f"• {row.message}" + (" (accepted)" if row.status == "accepted" else "")
                          for row in rows if row.status != "ok"]
                 if review.filed:
                     notes.insert(0, f"Filed in {review.filed}")
-                self.messages.setText("\n".join(notes) or "Everything matches. Ready to file.")
+                self.show_notes("\n".join(notes) or "Everything matches. Ready to file.",
+                                good=not notes or bool(review.filed))
         self.table.blockSignals(False)
         self.visit_box.blockSignals(False)
         if self.table.rowCount():

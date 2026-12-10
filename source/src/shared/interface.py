@@ -18,6 +18,7 @@ DARK = {
     "accent":"#a48aff", "onaccent":"#191325", "accenthover":"#b59fff",
     "accentdown":"#9575ef", "link":"#c4abff", "disabled":"#a29ab2", "disabledfill":"#272332",
     "danger":"#ffb6b6", "track":"#302b40", "viewer":"#0b0a12", "viewertext":"#c6c0d6",
+    "ok":"#86dca9", "okfill":"#172a21", "warn":"#f2c66d", "warnfill":"#2c2417",
 }
 LIGHT = {
     "canvas":"#f2f1f8", "panel":"#ffffff", "line":"#dcd9e8", "ink":"#211c32",
@@ -27,6 +28,7 @@ LIGHT = {
     "accent":"#6843ac", "onaccent":"#ffffff", "accenthover":"#573594",
     "accentdown":"#492780", "link":"#6843ac", "disabled":"#787285", "disabledfill":"#f1eff5",
     "danger":"#923232", "track":"#ded9e9", "viewer":"#e6e4ee", "viewertext":"#575064",
+    "ok":"#1d6b41", "okfill":"#e6f4eb", "warn":"#7f5200", "warnfill":"#fbf1db",
 }
 
 STYLE = Template("""
@@ -75,7 +77,17 @@ QLabel#percent, QLabel#selectionCount {font-weight:600;color:$muted;}
 QLabel#dragBadge {padding:5px 10px;background:$accent;color:$onaccent;border-radius:5px;font-weight:600;}
 QProgressBar {border:0;background:$track;border-radius:5px;min-height:10px;max-height:10px;}
 QProgressBar::chunk {background:$accent;border-radius:5px;}
-QHeaderView::section {background:$subtle;color:$ink;border:0;padding:5px;}
+QHeaderView::section {background:$panel;color:$muted;border:0;border-bottom:1px solid $line;
+ padding:7px 6px;font-size:12px;font-weight:700;}
+QTableView {background:$panel;border:1px solid $line;border-radius:8px;outline:0;}
+QTableView::item {padding:0px 6px;border-bottom:1px solid $subtle;}
+QTableView::item:selected {background:$selected;color:$ink;}
+QLabel#notice, QLabel#noticeOk {color:$ink;border-radius:6px;padding:9px 12px;}
+QLabel#notice {background:$warnfill;border-left:4px solid $warn;}
+QLabel#noticeOk {background:$okfill;border-left:4px solid $ok;}
+QLabel#fieldCaption {color:$muted;font-size:11px;font-weight:700;}
+QLineEdit#path {background:$subtle;border-color:$line;color:$muted;}
+QLineEdit#big {padding:8px 10px;font-size:14px;}
 QLabel#guideCaption {color:$muted;font-size:12px;font-weight:700;padding-left:9px;}
 QTextBrowser#guideText {background:$base;border:1px solid $line;border-radius:8px;}
 QTextBrowser#guideText QScrollBar:vertical {background:$base;width:12px;margin:8px 4px 8px 0px;border:0;}

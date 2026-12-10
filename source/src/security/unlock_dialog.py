@@ -1,12 +1,13 @@
 """Launch screen: the shop password opens the app. There is no way past it without one."""
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLineEdit, QVBoxLayout
-from shared.interface import app_icon, apply_theme, button, label
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout
+from shared.interface import app_icon, apply_theme, button, camera_mark, label
 from security import access
 
 
 def password_field(name):
     field = QLineEdit()
+    field.setObjectName("big")
     field.setEchoMode(QLineEdit.Password)
     field.setAccessibleName(name)
     return field
@@ -18,13 +19,17 @@ class PasswordDialog(QDialog):
         super().__init__(parent)
         self.path = path
         self.setWindowTitle("Change shop password" if needs_current else "Set shop password")
+        self.setMinimumWidth(460)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 20, 22, 16)
+        layout.setContentsMargins(26, 22, 26, 20)
+        layout.setSpacing(10)
         layout.addWidget(label(self.windowTitle(), "heading"))
         note = label(f"Only the administrator's Windows account can save the password file:\n{path}", "detail")
         note.setWordWrap(True)
         layout.addWidget(note)
         form = QFormLayout()
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.current = password_field("Current password") if needs_current else None
         if self.current:
             form.addRow("Current password", self.current)
@@ -33,8 +38,9 @@ class PasswordDialog(QDialog):
         form.addRow("New password", self.new)
         form.addRow("Repeat new password", self.confirm)
         layout.addLayout(form)
-        self.error = label("", "detail")
+        self.error = label("", "notice")
         self.error.setWordWrap(True)
+        self.error.hide()
         layout.addWidget(self.error)
         buttons = QHBoxLayout()
         buttons.addStretch()
@@ -45,14 +51,18 @@ class PasswordDialog(QDialog):
 
     def save(self):
         if self.new.text() != self.confirm.text():
-            self.error.setText("The new passwords don't match.")
+            self.show_error("The new passwords don't match.")
             return
         try:
             access.set_password(self.path, self.new.text(), self.current.text() if self.current else None)
         except (ValueError, access.AccessError) as exc:
-            self.error.setText(str(exc))
+            self.show_error(str(exc))
             return
         self.accept()
+
+    def show_error(self, text):
+        self.error.setText(text)
+        self.error.show()
 
 
 class UnlockDialog(QDialog):
@@ -60,27 +70,39 @@ class UnlockDialog(QDialog):
         super().__init__()
         self.setWindowTitle("Autoglass Photo Sorter")
         self.setWindowIcon(app_icon())
-        self.setMinimumWidth(440)
+        self.setFixedWidth(420)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
+        layout.setContentsMargins(36, 30, 36, 20)
         layout.setSpacing(10)
-        layout.addWidget(label("Autoglass Photo Sorter", "title"))
+        mark = QLabel()
+        mark.setPixmap(camera_mark(64))
+        mark.setAlignment(Qt.AlignCenter)
+        layout.addWidget(mark)
+        layout.addSpacing(4)
+        title = label("Autoglass Photo Sorter", "title")
+        title.setAlignment(Qt.AlignCenter)
+        layout.addWidget(title)
         self.message = label("", "detail")
         self.message.setWordWrap(True)
+        self.message.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.message)
+        layout.addSpacing(10)
         self.password = password_field("Shop password")
         self.password.setPlaceholderText("Shop password")
         self.password.returnPressed.connect(self.unlock)
         layout.addWidget(self.password)
+        self.unlock_btn = button("Open", self.unlock, "primary")
+        self.retry_btn = button("Retry", self.refresh, "primary")
+        for b in (self.unlock_btn, self.retry_btn):
+            b.setMinimumHeight(38)
+            layout.addWidget(b)
+        layout.addSpacing(12)
         buttons = QHBoxLayout()
-        self.change_btn = button("Change password…", self.change)
+        self.change_btn = button("Change password…", self.change, "small")
         buttons.addWidget(self.change_btn)
         buttons.addStretch()
-        self.quit_btn = button("Quit", self.reject)
-        self.retry_btn = button("Retry", self.refresh)
-        self.unlock_btn = button("Open", self.unlock, "primary")
-        for b in (self.quit_btn, self.retry_btn, self.unlock_btn):
-            buttons.addWidget(b)
+        self.quit_btn = button("Quit", self.reject, "small")
+        buttons.addWidget(self.quit_btn)
         layout.addLayout(buttons)
         try:
             self.path = access.password_file(config)
