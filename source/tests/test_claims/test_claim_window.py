@@ -94,7 +94,7 @@ class ClaimWindowTests(unittest.TestCase):
         # A missing receipt can't be accepted, only marked.
         self.select(1, "receipt")
         self.assertFalse(w.accept_btn.isEnabled())
-        self.assertEqual(w.edit_btn.text(), "Mark page…")
+        self.assertEqual(w.edit_btn.text(), "Mark page")
         with patch.object(QInputDialog, "getInt", return_value=(2, True)):
             w.edit_btn.click()
         self.assertEqual(self.summaries()[1][1], "Ready to file")

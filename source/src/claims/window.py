@@ -309,7 +309,7 @@ class ClaimWindow(QMainWindow):
         self.messages.hide()
         review.addWidget(self.messages)
         actions = QHBoxLayout()
-        self.edit_btn = button("Correct…", self.edit_row)
+        self.edit_btn = button("Correct", self.edit_row)
         self.accept_btn = button("Accept", self.accept_row)
         self.open_btn = button("Open PDF", self.open_pdf)
         self.file_btn = button("File claim", self.file, "primary")
@@ -630,7 +630,7 @@ class ClaimWindow(QMainWindow):
         # A filed claim's folder is final, so its review can no longer change.
         idle_open = idle and not (review and review.filed)
         self.edit_btn.setEnabled(idle_open and row is not None and row.key != "visit")
-        self.edit_btn.setText("Mark page…" if row and row.key in ("receipt", "slip") else "Correct…")
+        self.edit_btn.setText("Mark page" if row and row.key in ("receipt", "slip") else "Correct")
         self.accept_btn.setEnabled(idle_open and row is not None and row.status == "check")
         self.open_btn.setEnabled(idle and review is not None)
         self.file_btn.setEnabled(idle and review is not None and review.ready() and not review.filed)

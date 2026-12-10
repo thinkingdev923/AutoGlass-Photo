@@ -35,8 +35,8 @@ Filed claims: the folder where finished claims are saved. Don't use the Claim PD
 Click Scan claims. Each claim appears as its claim number and last name. A green dot means ready to file or already filed, amber means it needs review, and grey marks a PDF without an ICBC claim form. If a folder can't be found, it was moved or the server drive isn't connected. Reconnect the drive or choose the folder again.
 
 Review a claim
-Select a claim. The table compares the claim form with the photos and the packet. Rows marked OK match. For a row marked Check, compare the form with the evidence. Click Accept if it is right, or Correct… to enter the value printed on the form. A row marked Missing can't be accepted. The amber box under the table lists what to check.
-If the till receipt or packing slip wasn't found, click Mark page… and enter its page number. Click Open PDF to look through the whole packet. When a plate has more than one visit, choose the right one under Job folder. Choosing another job folder clears earlier Accept clicks.
+Select a claim. The table compares the claim form with the photos and the packet. Rows marked OK match. For a row marked Check, compare the form with the evidence. Click Accept if it is right, or Correct to enter the value printed on the form. A row marked Missing can't be accepted. The amber box under the table lists what to check.
+If the till receipt or packing slip wasn't found, click Mark page and enter its page number. Click Open PDF to look through the whole packet. When a plate has more than one visit, choose the right one under Job folder. Choosing another job folder clears earlier Accept clicks.
 
 Inspect evidence
 Click a row to see the page or photo behind it on the right. Use the magnifying glasses under it to zoom; the zoom level shows on the left. Double-click a spot to zoom to 150% there, and double-click again to fit. Press and drag to move a zoomed page or photo. Click Rotate to turn a sideways page a quarter turn. Each row opens at fit size, upright.
