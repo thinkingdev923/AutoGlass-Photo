@@ -5,6 +5,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCompleter, QDialog, QDialogButtonBox, QLabel, QLineEdit, QVBoxLayout,
 )
+from shared.interface import line_icon, theme_colors
+
+
+def primary_icon(button, parent, path):
+    """Line icon in the on-accent colour, for a primary button."""
+    colors = theme_colors(parent.theme)
+    button.setIcon(line_icon(path, colors["onaccent"], colors["disabled"]))
 
 
 class StartJobDialog(QDialog):
@@ -28,6 +35,7 @@ class StartJobDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.create_button = buttons.addButton("Create Job", QDialogButtonBox.AcceptRole)
         self.create_button.setObjectName("primary")
+        primary_icon(self.create_button, parent, "M12 5v14 M5 12h14")
         self.create_button.setDefault(True)
         self.create_button.setEnabled(False)
         self.name_field.textChanged.connect(self.validate_name)
@@ -103,6 +111,8 @@ class DestinationDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.confirm = buttons.addButton("Merge job" if merge else "Move photos", QDialogButtonBox.AcceptRole)
         self.confirm.setObjectName("primary")
+        primary_icon(self.confirm, parent, "M5 3v4c0 5 12 4 12 10v4 M17 3v18 m-4-4 4 4 4-4" if merge
+                     else "M5 12h14 M12 5l7 7-7 7")
         self.confirm.setDefault(True)
         self.confirm.setEnabled(False)
         self.search.textChanged.connect(self.resolve)

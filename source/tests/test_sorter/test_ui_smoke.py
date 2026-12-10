@@ -20,6 +20,7 @@ def main():
             if p.start: p.name='ABC123' if i!=3 else 'SECOND'
     def choose(target):
         dialog = app.activeModalWidget()
+        assert not dialog.confirm.icon().isNull()
         dialog.search.setText(target.label(w.photos))
         dialog.confirm.click()
     with tempfile.TemporaryDirectory() as temp, patch('sorter.recognition.inspect_batch',suggested):

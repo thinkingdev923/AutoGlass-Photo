@@ -178,6 +178,7 @@ class PhotoSelectionTests(unittest.TestCase):
         d.name_field.setText(" Same ")
         self.assertTrue(d.error.isVisible())
         self.assertFalse(d.create_button.isEnabled())
+        self.assertFalse(d.create_button.icon().isNull())
         d.close()
         w.help_btn.click()
         self.assertTrue(w.guide.isVisible())
