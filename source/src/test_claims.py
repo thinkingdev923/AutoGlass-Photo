@@ -1,8 +1,11 @@
+import csv
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from PIL import Image
-from claims import (ClaimReview, Visit, compare_odometer, compare_vin, find_visits, folder_plate, match_claim,
+from claims import (ClaimReview, Visit, compare_odometer, compare_vin, file_claim, find_visits,
+                    folder_plate, match_claim,
                     photo_odometers, photo_vins, plate_key)
 from paperwork import Claim, Line
 
@@ -148,6 +151,86 @@ class ReviewTests(unittest.TestCase):
         visits = [Visit(Path(f"Batch-{i}/ABC123"), "ABC123", True, [("v.jpg", VIN)], []) for i in (1, 2)]
         review.set_visits(visits)
         self.assertIsNone(review.visit)
+
+
+class FilingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.dest = base/"filed"
+        self.dest.mkdir()
+        self.pdf = base/"scans"/"packet.pdf"
+        self.pdf.parent.mkdir()
+        self.pdf.write_bytes(b"%PDF-1.4 sample packet")
+        self.chosen = base/"exports"/"Batch-2"/"ABC123"
+        other = base/"exports"/"Batch-1"/"ABC123"
+        for folder, names in ((self.chosen, ("IMG_0001.JPG", "IMG_0002.JPG")), (other, ("IMG_0009.JPG",))):
+            folder.mkdir(parents=True)
+            for name in names:
+                (folder/name).write_bytes(name.encode() * 50)
+        from workflow import stamp
+        claim = Claim(claim="TEST123-4", insured="SAMPLE, JANE", last_name="Sample", plate="ABC123",
+                      vin=VIN, odometer="57891", pages=[1], receipts=[2], slips=[(3, "IGD")])
+        self.review = ClaimReview(self.pdf, stamp(self.pdf), claim, 3)
+        self.review.set_visits([
+            Visit(self.chosen, "ABC123", True, [("IMG_0001.JPG", VIN)], [("IMG_0002.JPG", "57891")]),
+            Visit(other, "ABC123", True, [], [])])
+        self.review.choose(self.review.visits[0])
+
+    def test_verified_copy_of_the_chosen_visit_only(self):
+        from workflow import sha
+        target = file_claim(self.review, self.dest)
+        self.assertEqual(target, self.dest/"TEST123-4 - Sample")
+        self.assertEqual(sorted(p.name for p in target.iterdir()),
+                         ["IMG_0001.JPG", "IMG_0002.JPG", "claim-review.csv", "packet.pdf", "verified.csv"])
+        with (target/"verified.csv").open(encoding="utf-8-sig") as f:
+            rows = list(csv.reader(f))[1:]
+        self.assertEqual(len(rows), 3)
+        for source, filed, digest in rows:
+            self.assertEqual(sha(Path(source)), digest)
+            self.assertEqual(sha(target/filed), digest)
+        self.assertTrue(self.pdf.exists() and (self.chosen/"IMG_0001.JPG").exists())
+        self.assertEqual([p.name for p in self.dest.iterdir()], ["TEST123-4 - Sample"])
+        self.assertEqual(self.review.summary(), "Filed")
+
+    def test_an_earlier_filing_is_never_overwritten(self):
+        (self.dest/"TEST123-4 - Smith").mkdir()
+        with self.assertRaisesRegex(ValueError, "already filed"):
+            file_claim(self.review, self.dest)
+        self.assertEqual([p.name for p in self.dest.iterdir()], ["TEST123-4 - Smith"])
+
+    def test_unready_claim_or_changed_pdf_is_refused(self):
+        self.review.edit("receipt", [])
+        with self.assertRaisesRegex(ValueError, "needs review"):
+            file_claim(self.review, self.dest)
+        self.review.edit("receipt", [2])
+        self.pdf.write_bytes(b"%PDF-1.4 rescanned packet with more pages")
+        with self.assertRaisesRegex(ValueError, "changed since it was scanned"):
+            file_claim(self.review, self.dest)
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_failed_verification_leaves_nothing_behind(self):
+        from workflow import sha as real_sha
+        with patch("workflow.sha", lambda path: "bad" if self.dest in path.parents else real_sha(path)):
+            with self.assertRaisesRegex(IOError, "Verification failed"):
+                file_claim(self.review, self.dest)
+        self.assertEqual(list(self.dest.iterdir()), [])
+        self.assertIsNone(self.review.filed)
+
+    def test_review_record_keeps_original_readings(self):
+        self.review.edit("odometer", "57891")
+        self.review.edit("slip", [(3, "marked by staff")])
+        target = file_claim(self.review, self.dest)
+        with (target/"claim-review.csv").open(encoding="utf-8-sig") as f:
+            rows = {row[0]: row for row in csv.reader(f)}
+        self.assertEqual(rows["Odometer"][5], "57891")
+        self.assertEqual(rows["Packing slip"][5], "Marked by staff")
+        self.assertEqual(rows["VIN"][5], "")
+
+    def test_folder_name_is_safe_for_windows(self):
+        self.review.edit("last_name", "O'Brien/Smith")
+        self.assertEqual(file_claim(self.review, self.dest).name, "TEST123-4 - O'Brien_Smith")
 
 
 class MatchTests(unittest.TestCase):

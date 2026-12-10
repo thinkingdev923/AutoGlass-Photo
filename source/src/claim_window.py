@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame
     QHeaderView, QInputDialog, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 from interface import ActivityDialog, PhotoPreview, button, label
-from claims import match_claim, scan_claims
+from claims import claim_folder_name, file_claim, filed_folder, match_claim, scan_claims
 from paperwork import clean
 
 STATUS = {"ok": "✓ OK", "check": "⚠ Check", "accepted": "✓ Accepted", "missing": "✗ Missing"}
@@ -76,7 +76,8 @@ class ClaimWindow(QMainWindow):
         top.addWidget(self.scan_btn)
         bar.addLayout(top)
         self.folders = {}
-        for key, title in (("paperwork", "Claim PDFs"), ("exports", "Exported photos")):
+        for key, title in (("paperwork", "Claim PDFs"), ("exports", "Exported photos"),
+                           ("filed", "Filed claims")):
             row = QHBoxLayout()
             caption = label(title, "detail")
             caption.setMinimumWidth(110)
@@ -141,9 +142,11 @@ class ClaimWindow(QMainWindow):
         self.edit_btn = button("Correct…", self.edit_row)
         self.accept_btn = button("Accept", self.accept_row)
         self.open_btn = button("Open PDF", self.open_pdf)
+        self.file_btn = button("File claim", self.file, "primary")
         for b in (self.edit_btn, self.accept_btn, self.open_btn):
             actions.addWidget(b)
         actions.addStretch()
+        actions.addWidget(self.file_btn)
         review.addLayout(actions)
 
         evidence = panel("Evidence")
@@ -213,6 +216,10 @@ class ClaimWindow(QMainWindow):
         if folder:
             self.folders[key].setText(folder)
             self.settings.setValue(f"claims/{key}", folder)
+            if key == "filed" and self.reviews:
+                current = self.current_review()
+                self.mark_filed()
+                self.fill_list(current.path if current else None)
 
     def scan(self):
         paperwork, exports = (self.folders[k].text() for k in ("paperwork", "exports"))
@@ -235,6 +242,7 @@ class ClaimWindow(QMainWindow):
         def done(reviews):
             current = self.current_review()
             self.reviews = reviews
+            self.mark_filed()
             self.fill_list(current.path if current else None)
             claims = sum(r.is_claim() for r in reviews)
             ready = sum(r.ready() for r in reviews)
@@ -314,6 +322,8 @@ class ClaimWindow(QMainWindow):
                         self.table.setItem(r, c, cell)
                 notes = [f"• {row.message}" + (" (accepted)" if row.status == "accepted" else "")
                          for row in rows if row.status != "ok"]
+                if review.filed:
+                    notes.insert(0, f"Filed in {review.filed}")
                 self.messages.setText("\n".join(notes) or "Everything matches. Ready to file.")
         self.table.blockSignals(False)
         self.visit_box.blockSignals(False)
@@ -368,11 +378,14 @@ class ClaimWindow(QMainWindow):
         idle = not self.busy()
         review, row = self.current_review(), self.current_row()
         self.scan_btn.setEnabled(idle)
-        self.edit_btn.setEnabled(idle and row is not None and row.key != "visit")
+        # A filed claim's folder is final, so its review can no longer change.
+        idle_open = idle and not (review and review.filed)
+        self.edit_btn.setEnabled(idle_open and row is not None and row.key != "visit")
         self.edit_btn.setText("Mark page…" if row and row.key in ("receipt", "slip") else "Correct…")
-        self.accept_btn.setEnabled(idle and row is not None and row.status == "check")
+        self.accept_btn.setEnabled(idle_open and row is not None and row.status == "check")
         self.open_btn.setEnabled(idle and review is not None)
-        self.visit_box.setEnabled(idle and review is not None and bool(review.visits))
+        self.file_btn.setEnabled(idle and review is not None and review.ready() and not review.filed)
+        self.visit_box.setEnabled(idle_open and review is not None and bool(review.visits))
 
     # Staff actions
 
@@ -430,6 +443,38 @@ class ClaimWindow(QMainWindow):
                 self.refresh()
             self.work(rematch, matched, "Finding job photos")
         self.refresh()
+
+    def mark_filed(self):
+        root = self.folders["filed"].text()
+        for review in self.reviews:
+            review.filed = filed_folder(review, root) if root else None
+
+    def file(self):
+        review = self.current_review()
+        root = self.folders["filed"].text()
+        if not root:
+            QMessageBox.information(self, "Claims", "Choose the filed claims folder first.")
+            return
+        if not Path(root).is_dir():
+            QMessageBox.warning(self, "Claims", "The filed claims folder can't be found. "
+                                                "Check the server connection.")
+            return
+        self.mark_filed()
+        if review.filed:
+            self.refresh()
+            QMessageBox.information(self, "Claims", f"This claim is already filed in {review.filed}.")
+            return
+        photos = sum(p.is_file() for p in review.visit.folder.iterdir())
+        if QMessageBox.question(self, "File claim",
+                f"Copy {review.path.name} and {photos} photos from {review.visit.folder.name} "
+                f"into a new folder?\n\n{Path(root) / claim_folder_name(review)}\n\n"
+                "Every copy is checked. Nothing is moved or deleted.") != QMessageBox.Yes:
+            return
+
+        def filed(target):
+            self.refresh()
+            self.status.setText(f"Filed and verified {review.title()} • {target}")
+        self.work(lambda progress: file_claim(review, root, progress), filed, "Filing claim", photos + 1)
 
     def open_pdf(self):
         review = self.current_review()

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QInputDialog
+from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 from claim_window import ClaimWindow
 from test_paperwork import RECEIPT, SLIP, VIN, form_lines
 
@@ -21,8 +21,9 @@ class ClaimWindowTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name)
-        self.paperwork, self.exports = base/"scans", base/"exports"
+        self.paperwork, self.exports, self.filed = base/"scans", base/"exports", base/"filed"
         self.paperwork.mkdir()
+        self.filed.mkdir()
         self.packets = {
             "a.pdf": [form_lines(odometer="57891"), RECEIPT, SLIP],
             "b.pdf": [form_lines("TEST555-1", "OTHER, BOB", "XYZ789", OTHER_VIN, "120000"), [], SLIP],
@@ -49,6 +50,7 @@ class ClaimWindowTests(unittest.TestCase):
             self.window = ClaimWindow()
         self.window.folders["paperwork"].setText(str(self.paperwork))
         self.window.folders["exports"].setText(str(self.exports))
+        self.window.folders["filed"].setText(str(self.filed))
         self.window.show()
 
     def wait(self):
@@ -132,6 +134,30 @@ class ClaimWindowTests(unittest.TestCase):
         self.assertEqual(self.window.caption.text(), "Page 1 of 0001_slip.pdf")
         self.assertIn("2 claims • 0 ready to file • 2 need review • 1 other PDF without",
                       self.window.status.text())
+
+    def test_file_a_ready_claim_once(self):
+        w = self.window
+        self.scan()
+        self.select(1, "receipt")
+        self.assertFalse(w.file_btn.isEnabled())
+        self.select(0, "odometer")
+        self.assertFalse(w.file_btn.isEnabled())
+        w.accept_btn.click()
+        self.assertTrue(w.file_btn.isEnabled())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes) as asked:
+            w.file_btn.click()
+            self.wait()
+        self.assertIn("TEST123-4 - Sample", asked.call_args.args[2])
+        target = self.filed/"TEST123-4 - Sample"
+        self.assertEqual(sorted(p.name for p in target.iterdir()),
+                         ["IMG_0001.JPG", "IMG_0002.JPG", "a.pdf", "claim-review.csv", "verified.csv"])
+        self.assertEqual(self.summaries()[0][1], "Filed")
+        self.assertIn(f"Filed in {target}", w.messages.text())
+        for b in (w.file_btn, w.accept_btn, w.edit_btn):
+            self.assertFalse(b.isEnabled())
+        # A rescan, or a fresh window, still sees the filed folder.
+        self.scan()
+        self.assertEqual(self.summaries()[0][1], "Filed")
 
     def test_main_window_opens_claims(self):
         from app import Window
