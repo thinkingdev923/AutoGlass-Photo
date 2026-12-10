@@ -1,0 +1,56 @@
+Autoglass Photo Sorter | Shop password setup for IT
+
+What it does
+Every workstation asks for one shared shop password when the app starts.
+The password is stored only as a salted scrypt hash, in one file on the
+shop server. Changing it there changes it for every workstation at its
+next start. Anyone already working can finish. If a workstation can't
+reach the file, the app shows Retry and Quit. It never opens without
+the password.
+
+1. Make the server folder
+Create a folder on the shop server for the password file, for example
+  \\SERVER\Autoglass\Access
+Set its permissions so that:
+  - the administrator's account can read and write (Full control),
+  - staff accounts can only read (Read & execute).
+Check both the share permissions and the folder (NTFS) permissions.
+Example from an elevated Command Prompt on the server (adjust the path
+and the group names to the shop's accounts):
+  icacls "D:\Autoglass\Access" /inheritance:r /grant:r "Administrators:(OI)(CI)F" /grant:r "Users:(OI)(CI)RX"
+Staff must not be able to create, change or delete files in this folder.
+That permission is what stops staff from changing the password.
+
+2. Point each workstation at it
+Put a file named access.ini in the app folder, next to Staff-Guide.txt,
+containing:
+  [access]
+  password_file = \\SERVER\Autoglass\Access\password.json
+Use the same line on every workstation. Without access.ini, the app
+shows a message for IT and doesn't open.
+
+3. Set the first password
+Sign in to a workstation with the administrator's account and start the
+app. It shows "No shop password has been set yet". Click Set password…,
+enter the new password twice (at least 8 characters) and click Save.
+Then enter it to open the app. Staff accounts can't save it.
+
+Change the password
+On the opening screen, click Change password…, enter the current
+password and the new one twice, and click Save. This works only from the
+administrator's account. Workstations ask for the new password at their
+next start.
+
+Forgotten password
+Signed in as the administrator, delete password.json from the server
+folder. The app then offers Set password… again. Only accounts that can
+delete files in that folder can do this.
+
+Troubleshooting
+  "Can't reach the shop server folder": the network, the server or the
+    share is down, or the path in access.ini is wrong.
+  "Windows doesn't allow this account to read …": give staff read access.
+  "The shop password file is damaged": set the password again as the
+    administrator.
+  "Windows doesn't allow this account to change the shop password":
+    expected for staff accounts. Use the administrator's account.

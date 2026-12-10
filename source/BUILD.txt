@@ -7,6 +7,8 @@ portable single-file exe build script and launcher.
 runtime/ is the pinned, offline Windows x64 interpreter, third-party wheels,
 recognition models and third-party licence files from the tested distribution.
 Staff-Guide.txt is the guide installed with the app.
+IT-Setup.txt tells the shop's IT how to set up the shop password file.
+access.ini (site-specific, not in the repository) names that file.
 
 Build the installer on Windows
 Install CPython 3.11 x64 (developer tools), Go and NSIS 3.11. Put go.exe
@@ -83,6 +85,49 @@ from the project root in the Python development environment:
   go install github.com/akavel/rsrc@v0.10.2
   rsrc -arch amd64 -ico src/autoglass.ico -o packaging/icon_windows_amd64.syso
 The installer build uses the checked-in ico and syso directly.
+
+Claims and paperwork
+The Claims button opens claim_window.py. paperwork.py renders each
+scanned PDF with pypdfium2 at 150 dpi (300 dpi misread a plate 8 as B),
+reads the ICBC claim form fields, and finds the till receipt and the
+supplier packing slip. A receipt needs a terminal approval plus other
+card terminal wording. A slip needs a known supplier's name and its
+document title on one page. Suppliers are listed in paperwork.SUPPLIERS.
+Sideways pages are read at both quarter turns. claims.py matches a claim
+to exported job folders by plate (OCR look-alikes such as 8/B are
+flagged), checks the VIN and odometer photos, holds the staff review
+(corrections keep the original reading), and files a ready claim. Filing
+copies the PDF and the chosen visit's photos into "Claim - Last name" in
+a hidden .incomplete- folder, verifies them with SHA-256 and publishes
+the folder with one rename. A claim number that already has a folder is
+never filed again. Scans are kept in memory for the session only.
+
+Shop password
+access.py stores one salted scrypt hash on the shop server. app.py's
+__main__ runs unlock_dialog.unlock() before the main window opens. Tests
+and other code that construct Window directly are not affected. The
+password file's path comes only from access.ini in the folder above
+src (next to Staff-Guide.txt), so the installer and the portable build
+must include the shop's access.ini. Without it the app doesn't open.
+Windows permissions on the server folder decide who can change the
+password. See IT-Setup.txt.
+
+Packaging the claims features
+requirements.txt adds pypdfium2. Add its win_amd64 wheel to runtime/ and
+the PDFium and pypdfium2 licence files to the third-party licences. The
+installer and the portable build must ship claim_window.py, claims.py,
+paperwork.py, access.py, unlock_dialog.py, IT-Setup.txt and the site's
+access.ini.
+
+Claims and password acceptance on Windows
+With access.ini pointing at a test server folder, start the app as an
+administrator and set a password, then as a staff account confirm that
+Change password… is refused. Disconnect the network and check Retry.
+Change the password from a second workstation and check that an open
+session keeps working while a new start needs the new password. In
+Claims, scan a folder of claim PDFs, check each row against its page or
+photo, correct one value, mark a page, choose between repeat visits,
+then file a ready claim and compare verified.csv with the folder.
 
 Review acceptance on Windows
 Drag one filename to another job. Filter the jobs by a partial plate or opening
