@@ -9,6 +9,21 @@ FIELDS = {"claim": "claim number", "insured": "insured name", "plate": "plate",
           "vin": "VIN", "odometer": "odometer"}
 LABELS = {"claim": "CLAIMNUMBER", "insured": "INSURED", "plate": "PLATE",
           "vin": "VIN", "odometer": "ODOMETER"}
+# A till receipt needs the terminal's approval plus other card terminal wording.
+# Invoices can say "Visa" or "Customer copy", but never carry an approval code.
+APPROVAL = ("APPROVED", "APPRCODE", "AUTHCODE", "AUTH#")
+TERMINAL = ("MERCHANTCOPY", "CUSTOMERCOPY", "CARDHOLDER", "AID:A0", "BATCH#", "TRACE",
+            "INTERAC", "VISA", "MASTERCARD", "AMEX", "SIGNATURENOTREQUIRED", "VERIFIEDBYPIN")
+DECLINED = ("DECLINED", "NOTCOMPLETED", "CANCELLED", "NOTAPPROVED")
+# Packing slips: the supplier's name and its delivery document's title on one page.
+SUPPLIERS = {
+    "IGD": (("INDEPENDENTGLASSDISTRIBUTORS", "IGDGLASS"),
+            ("SALESORDER", "PICKINGTICKET", "PACKINGSLIP")),
+    "Can-Am": (("CAN-AM",), ("PACKINGSLIP",)),
+    "Vanfax": (("VANFAX", "VANTAX", "BELRON"), ("PACKINGSLIP",)),
+    "Fort Motors": (("FORTMOTORS",), ("PARTSINVOICE",)),
+    "Weissach": (("WEISSACH",), ("PARTSINVOICE",)),
+}
 
 
 @dataclass
@@ -40,6 +55,8 @@ class Claim:
     vin: str = ""
     odometer: str = ""
     pages: list = field(default_factory=list)
+    receipts: list = field(default_factory=list)
+    slips: list = field(default_factory=list)
     problems: list = field(default_factory=list)
 
 
@@ -52,16 +69,33 @@ def make_ocr():
     return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
 
 
-def read_page(frame, ocr):
+def ocr_lines(frame, ocr):
+    """Lines of text, and the share of text boxes that are taller than wide."""
     import numpy as np
     h, w = frame.shape[:2]
     result, _ = ocr(frame)
-    lines = []
+    lines, tall = [], 0
     for box, text, score in result or []:
         pts = np.array(box)
         x, y = pts.min(axis=0)
         bw, bh = np.ptp(pts, axis=0)
+        tall += bh > bw
         lines.append(Line(text, x/w, y/h, bw/w, bh/h, float(score)))
+    return lines, tall/len(lines) if lines else 0
+
+
+def clarity(lines):
+    return sum(len(line.text) for line in lines if line.score >= .8)
+
+
+def read_page(frame, ocr):
+    import cv2
+    lines, tall = ocr_lines(frame, ocr)
+    if tall > .5:
+        # Mostly tall text boxes mean a sideways scan: keep the clearest quarter turn.
+        turned = [ocr_lines(cv2.rotate(frame, r), ocr)[0]
+                  for r in (cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_90_CLOCKWISE)]
+        lines = max([lines, *turned], key=clarity)
     return lines
 
 
@@ -181,3 +215,36 @@ def read_claim(pages):
     """The claim from a packet's OCR pages (1-based page numbers)."""
     return combine([claim_form(lines, n) for n, lines in enumerate(pages, 1)
                     if is_claim_form(lines)])
+
+
+def receipt_status(lines):
+    """'approved', 'declined' or '' for a page."""
+    text = "".join(squash(line.text) for line in lines)
+    if not any(k in text for k in APPROVAL) or sum(k in text for k in TERMINAL) < 2:
+        return ""
+    return "declined" if any(k in text for k in DECLINED) else "approved"
+
+
+def slip_supplier(lines):
+    text = "".join(squash(line.text) for line in lines)
+    return next((name for name, (names, titles) in SUPPLIERS.items()
+                 if any(k in text for k in names) and any(k in text for k in titles)), "")
+
+
+def check_packet(pages):
+    """The claim plus its till receipt and packing slip pages. Anything missing is a problem."""
+    claim = read_claim(pages)
+    for n, lines in enumerate(pages, 1):
+        status = receipt_status(lines)
+        if status == "approved":
+            claim.receipts.append(n)
+        elif status == "declined":
+            claim.problems.append(f"The card receipt on page {n} looks declined or cancelled.")
+        supplier = slip_supplier(lines)
+        if supplier:
+            claim.slips.append((n, supplier))
+    if not claim.receipts:
+        claim.problems.append("No approved till receipt found.")
+    if not claim.slips:
+        claim.problems.append("No supplier packing slip found.")
+    return claim

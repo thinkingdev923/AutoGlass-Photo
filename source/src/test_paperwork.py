@@ -2,8 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from PIL import Image
-from paperwork import (Line, ClaimForm, clean, combine, is_claim_form, labelled,
-                       read_claim, read_packet, vin_check_digit_ok)
+import numpy as np
+from paperwork import (Line, ClaimForm, check_packet, clean, combine, is_claim_form, labelled,
+                       read_claim, read_packet, read_page, receipt_status, slip_supplier,
+                       vin_check_digit_ok)
 
 # Public example VIN with check digit X, not a customer vehicle.
 VIN = "1M8GDM9AXKP042788"
@@ -26,6 +28,85 @@ def form_lines(claim="TEST123-4", insured="SAMPLE, JANE", plate="ABC123",
         Line("Insured's Statement", .055, .745, .15, .012, .97),
         Line("Glass Claim Report and Payment Requisition", .229, .947, .3, .012, .97),
     ]
+
+
+def page(*texts):
+    return [Line(t, .1, .02*i, .3, .015, .99) for i, t in enumerate(texts)]
+
+
+RECEIPT = page("SAMPLE SHOP", "SALE", "Batch #:189", "APPR CODE:012345", "VISA",
+               "$200.00", "APPROVED", "AID:A0000000031010", "MERCHANT COPY")
+INVOICE = page("PARTS INVOICE", "CUSTOMER COPY", "Parts Sale", "Visa", "Total Invoice")
+SLIP = page("Sales Order", "#SO0001", "Independent Glass Distributors", "Bill To")
+
+
+class DocumentTests(unittest.TestCase):
+    def test_till_receipt_needs_terminal_approval(self):
+        self.assertEqual(receipt_status(RECEIPT), "approved")
+        self.assertEqual(receipt_status(INVOICE), "")
+        self.assertEqual(receipt_status(page("Payment APPROVED", "Visa")), "")
+        self.assertEqual(receipt_status(page("Returns must be approved", "Purchase", "Sale")), "")
+        self.assertEqual(receipt_status(page("INTERAC", "PURCHASE", "DECLINED",
+                                             "NOT APPROVED", "CUSTOMER COPY")), "declined")
+
+    def test_packing_slip_needs_supplier_and_title(self):
+        slips = {
+            "IGD": page("Picking Ticket", "Email: FSJ@igdglass.ca"),
+            "Can-Am": page("Packing Slip", "CAN-AM", "AUTOGLASS & SUPPLIES"),
+            "Vanfax": page("PACKING SLIP", "BON DE LIVRAISON", "DIVISION BELRON CANADA INC."),
+            "Fort Motors": page("Fort Motors Ltd.", "PARTS INVOICE"),
+            "Weissach": page("WEISSACH", "PARTSINVOICE"),
+        }
+        for supplier, lines in slips.items():
+            self.assertEqual(slip_supplier(lines), supplier)
+        self.assertEqual(slip_supplier(page("Packing Slip", "Unknown Supply Co")), "")
+        self.assertEqual(slip_supplier(page("Fort Motors Ltd.", "Service Estimate")), "")
+        self.assertEqual(slip_supplier(INVOICE), "")
+
+    def test_packet_lists_pages_and_flags_missing_paperwork(self):
+        claim = check_packet([form_lines(), INVOICE, RECEIPT, SLIP])
+        self.assertEqual((claim.receipts, claim.slips, claim.problems), ([3], [(4, "IGD")], []))
+        claim = check_packet([SLIP, form_lines()])
+        self.assertEqual(claim.problems, ["No approved till receipt found."])
+        claim = check_packet([form_lines(), RECEIPT])
+        self.assertEqual(claim.problems, ["No supplier packing slip found."])
+        declined = page("INTERAC", "DECLINED", "AUTH CODE: 000000", "CUSTOMER COPY")
+        claim = check_packet([form_lines(), declined, SLIP])
+        self.assertEqual(claim.problems, ["The card receipt on page 2 looks declined or cancelled.",
+                                          "No approved till receipt found."])
+
+
+class OrientationTests(unittest.TestCase):
+    def setUp(self):
+        # Portrait scan with a mark at its top-left corner to tell the turns apart.
+        self.frame = np.zeros((200, 100, 3), np.uint8)
+        self.frame[0, 0] = 255
+        self.calls = []
+
+    def ocr(self, frame):
+        self.calls.append(frame.shape[:2])
+        h, w = frame.shape[:2]
+        if h > w:  # as scanned: text boxes run down the page
+            return [([[0, 0], [10, 0], [10, 80], [0, 80]], "PACKING", .6)], 0
+        # A quarter turn counter-clockwise moves the mark to the bottom-left.
+        upright = frame[h-1, 0, 0] == 255
+        text = "PACKING SLIP DIVISION BELRON CANADA" if upright else "SLIP"
+        return [([[0, 0], [80, 0], [80, 10], [0, 10]], text, .95)], 0
+
+    def test_sideways_page_is_turned_upright(self):
+        lines = read_page(self.frame, self.ocr)
+        self.assertEqual(lines[0].text, "PACKING SLIP DIVISION BELRON CANADA")
+        self.assertEqual(self.calls, [(200, 100), (100, 200), (100, 200)])
+
+    def test_upright_page_is_read_once(self):
+        calls = []
+
+        def ocr(frame):
+            calls.append(frame.shape[:2])
+            return [([[0, 0], [80, 0], [80, 10], [0, 10]], "Sales Order", .95)], 0
+
+        self.assertEqual(read_page(self.frame, ocr)[0].text, "Sales Order")
+        self.assertEqual(len(calls), 1)
 
 
 class FieldTests(unittest.TestCase):
