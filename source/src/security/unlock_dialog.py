@@ -1,8 +1,8 @@
 """Launch screen: the shop password opens the app. There is no way past it without one."""
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QDialog, QFormLayout, QHBoxLayout, QLineEdit, QVBoxLayout
-from interface import app_icon, apply_theme, button, label
-import access
+from shared.interface import app_icon, apply_theme, button, label
+from security import access
 
 
 def password_field(name):

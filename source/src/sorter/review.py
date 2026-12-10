@@ -32,7 +32,7 @@ class Review:
             self.jobs.remove(source)
 
     def new_name_error(self, name):
-        from workflow import export_folder_name
+        from sorter.workflow import export_folder_name
         if name.strip():
             key = export_folder_name(Job(name.strip(), [], True)).casefold()
             if any(job.name and export_folder_name(job).casefold() == key for job in self.jobs):

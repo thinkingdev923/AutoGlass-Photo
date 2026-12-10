@@ -5,9 +5,11 @@ from PySide6.QtGui import QDesktopServices, QImage, QImageReader, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QFrame, QHBoxLayout,
     QHeaderView, QInputDialog, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
-from interface import ActivityDialog, PhotoPreview, button, label
-from claims import claim_folder_name, file_claim, filed_folder, match_claim, scan_claims
-from paperwork import clean
+from shared.interface import ActivityDialog, PhotoPreview, button, label
+from claims.filing import claim_folder_name, file_claim, filed_folder
+from claims.matching import match_claim
+from claims.review import scan_claims
+from claims.paperwork import clean
 
 STATUS = {"ok": "✓ OK", "check": "⚠ Check", "accepted": "✓ Accepted", "missing": "✗ Missing"}
 
@@ -198,7 +200,7 @@ class ClaimWindow(QMainWindow):
 
     def reader(self):
         if self.ocr is None:
-            from paperwork import make_ocr
+            from claims.paperwork import make_ocr
             self.ocr = make_ocr()
         return self.ocr
 

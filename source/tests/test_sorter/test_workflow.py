@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
-from workflow import discover, export, sha, clear_card
+from sorter.workflow import discover, export, sha, clear_card
 
 
 class ExportTests(unittest.TestCase):
@@ -45,7 +45,7 @@ class ExportTests(unittest.TestCase):
         self.assertTrue(all(p.path.exists() for p in self.ps))
 
     def test_failed_verification_rolls_back(self):
-        with patch("workflow.sha",side_effect=["source","different"]):
+        with patch("sorter.workflow.sha",side_effect=["source","different"]):
             with self.assertRaisesRegex(IOError,"Verification failed"):
                 export(self.ps,self.src,self.dest)
         self.assertFalse(list(self.dest.iterdir()))
@@ -59,7 +59,7 @@ class ExportTests(unittest.TestCase):
 
     def test_no_clear_on_fixed_disk(self):
         _, records = export(self.ps,self.src,self.dest)
-        with patch("workflow.removable",return_value=False), self.assertRaises(ValueError):
+        with patch("sorter.workflow.removable",return_value=False), self.assertRaises(ValueError):
             clear_card(self.src,records,self.ps)
         self.assertTrue(all(p.path.exists() for p in self.ps))
 

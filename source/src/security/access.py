@@ -14,7 +14,7 @@ import os
 import secrets
 import tempfile
 
-CONFIG = Path(__file__).resolve().parents[1] / "access.ini"
+CONFIG = Path(__file__).resolve().parents[2] / "access.ini"
 SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 MIN_LENGTH = 8
 

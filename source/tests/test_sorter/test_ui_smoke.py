@@ -1,8 +1,8 @@
-from app import *
+from sorter.window import *
 from PIL import Image
 import tempfile
 from unittest.mock import patch
-from workflow import sha
+from sorter.workflow import sha
 def main():
     app = QApplication([])
     w = Window()
@@ -22,7 +22,7 @@ def main():
         dialog = app.activeModalWidget()
         dialog.search.setText(target.label(w.photos))
         dialog.confirm.click()
-    with tempfile.TemporaryDirectory() as temp, patch('recognition.inspect_batch',suggested):
+    with tempfile.TemporaryDirectory() as temp, patch('sorter.recognition.inspect_batch',suggested):
         base=Path(temp)
         src=base/'card';src.mkdir();out=base/'dest';out.mkdir()
         for i in range(8):

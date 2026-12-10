@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from PIL import Image
 import numpy as np
-from paperwork import (Line, ClaimForm, check_packet, clean, combine, is_claim_form, labelled,
+from claims.paperwork import (Line, ClaimForm, check_packet, clean, combine, is_claim_form, labelled,
                        read_claim, read_packet, read_page, receipt_status, slip_supplier,
                        vin_check_digit_ok)
 

@@ -9,10 +9,10 @@ from PySide6.QtGui import QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from app import Window
-from photo_lists import MIME, PhotoDrag
-from review import Review
-from workflow import Photo, stamp
+from sorter.window import Window
+from sorter.photo_lists import MIME, PhotoDrag
+from sorter.review import Review
+from sorter.workflow import Photo, stamp
 
 
 class PhotoSelectionTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class PhotoSelectionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
         settings = QSettings(str(root/"settings.ini"), QSettings.IniFormat)
-        settings_patch = patch("app.QSettings", return_value=settings)
+        settings_patch = patch("sorter.window.QSettings", return_value=settings)
         settings_patch.start()
         self.addCleanup(settings_patch.stop)
         self.w = Window()
@@ -255,7 +255,7 @@ class PhotoSelectionTests(unittest.TestCase):
 
     def respond_to_job_dialog(self, open_dialog, cancel=False):
         from PySide6.QtWidgets import QDialogButtonBox
-        from job_dialogs import StartJobDialog
+        from sorter.job_dialogs import StartJobDialog
         open_dialog()
         dialog = self.app.activeModalWidget()
         self.assertIsInstance(dialog,StartJobDialog)
@@ -298,7 +298,7 @@ class PhotoSelectionTests(unittest.TestCase):
 
     def test_reopen_single_selection_menu_after_window_close(self):
         from PySide6.QtCore import QCoreApplication, QEvent
-        from job_dialogs import StartJobDialog
+        from sorter.job_dialogs import StartJobDialog
         from shiboken6 import isValid
         w = self.w
         before = w.review.assignments(6)
@@ -350,8 +350,8 @@ class PhotoSelectionTests(unittest.TestCase):
         menu.close()
 
     def test_autocomplete_with_long_list_and_repeat_visits(self):
-        from job_dialogs import DestinationDialog
-        from review import Job
+        from sorter.job_dialogs import DestinationDialog
+        from sorter.review import Job
         jobs = [Job(f"BC{i:03d}",[0]) for i in range(40)]
         jobs.extend([Job("REPEAT",[2]), Job("REPEAT",[4])])
         d = DestinationDialog(self.w,jobs,self.w.photos,self.w.current_job(),1,False)

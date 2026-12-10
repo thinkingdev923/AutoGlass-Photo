@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from review import Review
+from sorter.review import Review
 
 
 class ReviewTests(unittest.TestCase):

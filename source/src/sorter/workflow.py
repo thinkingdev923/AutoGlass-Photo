@@ -8,7 +8,7 @@ import re
 import shutil
 import tempfile
 from PIL import Image
-from review import Review
+from sorter.review import Review
 
 
 @dataclass

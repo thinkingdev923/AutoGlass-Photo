@@ -4,10 +4,11 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 from PIL import Image
-from claims import (ClaimReview, Visit, compare_odometer, compare_vin, file_claim, find_visits,
-                    folder_plate, match_claim,
-                    photo_odometers, photo_vins, plate_key)
-from paperwork import Claim, Line
+from claims.filing import file_claim
+from claims.matching import (Visit, compare_odometer, compare_vin, find_visits, folder_plate,
+                             match_claim, photo_odometers, photo_vins, plate_key)
+from claims.review import ClaimReview
+from claims.paperwork import Claim, Line
 
 # Public example VIN with check digit X, not a customer vehicle.
 VIN = "1M8GDM9AXKP042788"
@@ -169,7 +170,7 @@ class FilingTests(unittest.TestCase):
             folder.mkdir(parents=True)
             for name in names:
                 (folder/name).write_bytes(name.encode() * 50)
-        from workflow import stamp
+        from sorter.workflow import stamp
         claim = Claim(claim="TEST123-4", insured="SAMPLE, JANE", last_name="Sample", plate="ABC123",
                       vin=VIN, odometer="57891", pages=[1], receipts=[2], slips=[(3, "IGD")])
         self.review = ClaimReview(self.pdf, stamp(self.pdf), claim, 3)
@@ -179,7 +180,7 @@ class FilingTests(unittest.TestCase):
         self.review.choose(self.review.visits[0])
 
     def test_verified_copy_of_the_chosen_visit_only(self):
-        from workflow import sha
+        from sorter.workflow import sha
         target = file_claim(self.review, self.dest)
         self.assertEqual(target, self.dest/"TEST123-4 - Sample")
         self.assertEqual(sorted(p.name for p in target.iterdir()),
@@ -211,8 +212,8 @@ class FilingTests(unittest.TestCase):
         self.assertEqual(list(self.dest.iterdir()), [])
 
     def test_failed_verification_leaves_nothing_behind(self):
-        from workflow import sha as real_sha
-        with patch("workflow.sha", lambda path: "bad" if self.dest in path.parents else real_sha(path)):
+        from sorter.workflow import sha as real_sha
+        with patch("sorter.workflow.sha", lambda path: "bad" if self.dest in path.parents else real_sha(path)):
             with self.assertRaisesRegex(IOError, "Verification failed"):
                 file_claim(self.review, self.dest)
         self.assertEqual(list(self.dest.iterdir()), [])

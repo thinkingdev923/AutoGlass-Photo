@@ -4,9 +4,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from PySide6.QtWidgets import QApplication, QDialog
-import access
-from access import AccessError, check, password_file, read_record, set_password
-from unlock_dialog import PasswordDialog, UnlockDialog
+from security import access
+from security.access import AccessError, check, password_file, read_record, set_password
+from security.unlock_dialog import PasswordDialog, UnlockDialog
 
 
 class Base(unittest.TestCase):

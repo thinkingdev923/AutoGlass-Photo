@@ -6,8 +6,8 @@ from unittest.mock import patch
 from PIL import Image
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
-from claim_window import ClaimWindow
-from test_paperwork import RECEIPT, SLIP, VIN, form_lines
+from claims.window import ClaimWindow
+from test_claims.test_paperwork import RECEIPT, SLIP, VIN, form_lines
 
 OTHER_VIN = "11111111111111111"
 
@@ -38,15 +38,15 @@ class ClaimWindowTests(unittest.TestCase):
                 Image.new("RGB", (64, 48), "gray").save(folder/photo)
         photo_text = {"ABC123": ([("IMG_0001.JPG", VIN)], [("IMG_0002.JPG", "57891.7")]),
                       "XYZ789": ([("IMG_0003.JPG", OTHER_VIN)], [("IMG_0003.JPG", "120000")])}
-        for target, fake in (("paperwork.make_ocr", lambda: object()),
-                             ("paperwork.read_packet", lambda path, progress, ocr: self.packets[path.name]),
-                             ("claims.read_photos", lambda folder, ocr, progress: photo_text[folder.name])):
+        for target, fake in (("claims.paperwork.make_ocr", lambda: object()),
+                             ("claims.paperwork.read_packet", lambda path, progress, ocr: self.packets[path.name]),
+                             ("claims.matching.read_photos", lambda folder, ocr, progress: photo_text[folder.name])):
             patcher = patch(target, fake)
             patcher.start()
             self.addCleanup(patcher.stop)
         # Keep the staff member's real app settings untouched.
         settings = QSettings(str(base/"settings.ini"), QSettings.IniFormat)
-        with patch("claim_window.QSettings", lambda *args: settings):
+        with patch("claims.window.QSettings", lambda *args: settings):
             self.window = ClaimWindow()
         self.window.folders["paperwork"].setText(str(self.paperwork))
         self.window.folders["exports"].setText(str(self.exports))
@@ -112,7 +112,7 @@ class ClaimWindowTests(unittest.TestCase):
     def test_repeat_visit_needs_a_choice(self):
         second = self.exports/"Batch-20261205-100000-bbbbbbbb"/"ABC123"
         second.mkdir(parents=True)
-        with patch("claims.read_photos", lambda folder, ocr, progress: ([], [])):
+        with patch("claims.matching.read_photos", lambda folder, ocr, progress: ([], [])):
             self.scan()
         w = self.window
         w.list.setCurrentRow(0)
@@ -160,7 +160,7 @@ class ClaimWindowTests(unittest.TestCase):
         self.assertEqual(self.summaries()[0][1], "Filed")
 
     def test_main_window_opens_claims(self):
-        from app import Window
+        from sorter.window import Window
         main = Window()
         main.claims_btn.click()
         self.assertTrue(main.claims.isVisible())

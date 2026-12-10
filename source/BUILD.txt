@@ -1,7 +1,12 @@
 Autoglass Photo Sorter | Engineering handoff
 
 Contents
-src/ contains the Python application and the Go launcher.
+src/ contains the Python application and the Go launcher, grouped by feature:
+  app.py      starts the app (the launcher runs "python -m app")
+  shared/     look and widgets used by every window
+  sorter/     photo import, job review, verified export, card clearing
+  claims/     claim PDFs: reading, matching to photos, review, filing
+  security/   shop password at launch
 tests/ contains the automated tests. run_tests.py runs all of them.
 packaging/ contains the installer build script and NSIS definition, and the
 portable single-file exe build script and launcher.
@@ -87,24 +92,25 @@ from the project root in the Python development environment:
 The installer build uses the checked-in ico and syso directly.
 
 Claims and paperwork
-The Claims button opens claim_window.py. paperwork.py renders each
+The Claims button opens claims/window.py. claims/paperwork.py renders each
 scanned PDF with pypdfium2 at 150 dpi (300 dpi misread a plate 8 as B),
 reads the ICBC claim form fields, and finds the till receipt and the
 supplier packing slip. A receipt needs a terminal approval plus other
 card terminal wording. A slip needs a known supplier's name and its
 document title on one page. Suppliers are listed in paperwork.SUPPLIERS.
-Sideways pages are read at both quarter turns. claims.py matches a claim
-to exported job folders by plate (OCR look-alikes such as 8/B are
-flagged), checks the VIN and odometer photos, holds the staff review
-(corrections keep the original reading), and files a ready claim. Filing
+Sideways pages are read at both quarter turns. claims/matching.py finds
+a claim's exported job folders by plate (OCR look-alikes such as 8/B are
+flagged) and checks the VIN and odometer photos. claims/review.py holds
+the staff review (corrections keep the original reading), and
+claims/filing.py files a ready claim. Filing
 copies the PDF and the chosen visit's photos into "Claim - Last name" in
 a hidden .incomplete- folder, verifies them with SHA-256 and publishes
 the folder with one rename. A claim number that already has a folder is
 never filed again. Scans are kept in memory for the session only.
 
 Shop password
-access.py stores one salted scrypt hash on the shop server. app.py's
-__main__ runs unlock_dialog.unlock() before the main window opens. Tests
+security/access.py stores one salted scrypt hash on the shop server.
+app.py runs security/unlock_dialog.unlock() before the main window opens. Tests
 and other code that construct Window directly are not affected. The
 password file's path comes only from access.ini in the folder above
 src (next to Staff-Guide.txt), so the installer and the portable build
@@ -115,9 +121,10 @@ password. See IT-Setup.txt.
 Packaging the claims features
 requirements.txt adds pypdfium2. Add its win_amd64 wheel to runtime/ and
 the PDFium and pypdfium2 licence files to the third-party licences. The
-installer and the portable build must ship claim_window.py, claims.py,
-paperwork.py, access.py, unlock_dialog.py, IT-Setup.txt and the site's
-access.ini.
+installer and the portable build must ship every module under src/,
+including the shared/, sorter/, claims/ and security/ folders and their
+__init__.py files, plus IT-Setup.txt and the site's access.ini. Check that
+the build compiles src/ with its sub-folders, not only the top level.
 
 Claims and password acceptance on Windows
 With access.ini pointing at a test server folder, start the app as an

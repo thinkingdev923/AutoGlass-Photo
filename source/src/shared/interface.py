@@ -131,7 +131,7 @@ def button(text, slot, kind=""):
 
 
 def app_icon():
-    return QIcon(str(Path(__file__).with_name("autoglass.ico")))
+    return QIcon(str(Path(__file__).resolve().parents[1] / "autoglass.ico"))
 
 
 def line_icon(path, color, disabled):

@@ -1,6 +1,6 @@
 import unittest
 from PySide6.QtWidgets import QApplication
-from interface import ActivityDialog
+from shared.interface import ActivityDialog
 
 
 class ActivityTests(unittest.TestCase):

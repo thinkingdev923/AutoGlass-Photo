@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image
-from review import Review
-from workflow import clear_card, discover, export, sha
+from sorter.review import Review
+from sorter.workflow import clear_card, discover, export, sha
 
 
 class ReviewedExportTests(unittest.TestCase):
@@ -53,7 +53,7 @@ class ReviewedExportTests(unittest.TestCase):
         _,records=export(self.photos,self.card,self.out,review=self.review)
         records[-1][1].write_bytes(b"changed")
         # Simulate separate removable and export volumes with local disposable files.
-        with patch('workflow.removable',return_value=True), patch.object(type(self.card),'anchor',
+        with patch('sorter.workflow.removable',return_value=True), patch.object(type(self.card),'anchor',
                   new=property(lambda p:'card' if p.is_relative_to(self.card) else 'disk')):
             with self.assertRaises(ValueError):clear_card(self.card,records,self.photos)
         self.assertTrue(all(p.path.exists() for p in self.photos))
@@ -67,7 +67,7 @@ class ReviewedExportTests(unittest.TestCase):
             original(path)
         other=self.card/'unimported.txt'
         other.write_text('keep')
-        with patch('workflow.removable',return_value=True), patch.object(type(self.card),'anchor',
+        with patch('sorter.workflow.removable',return_value=True), patch.object(type(self.card),'anchor',
                   new=property(lambda p:'card' if p.is_relative_to(self.card) else 'disk')):
             with patch.object(Path,'unlink',interrupt), self.assertRaises(IOError):
                 clear_card(self.card,records,self.photos,cleared)
