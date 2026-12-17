@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
-from claims.paperwork import read_page, vin_check_digit_ok
+from claims.paperwork import pack_lines, read_page, unpack_lines, vin_check_digit_ok
 
 # Characters OCR confuses on plates and forms. Each maps to its digit look-alike.
 LOOKALIKE = str.maketrans("OQDILZSBG", "000112586")
@@ -74,11 +74,18 @@ def photo_odometers(lines):
 
 def read_photos(folder, ocr, progress=lambda *args: None):
     """VINs and odometer readings found in a job folder's photos, with the photo names."""
+    from shared.readings import get_store
     from sorter.recognition import load_frame
+    store = get_store()
     photos = sorted(p for p in folder.iterdir() if p.suffix.lower() in {".jpg", ".jpeg"})
     vins, odometers = [], []
     for n, photo in enumerate(photos, 1):
-        lines = read_page(load_frame(photo), ocr)
+        cached = store.get(photo, "claim-photo")
+        if cached is None:
+            lines = read_page(load_frame(photo), ocr)
+            store.put(photo, "claim-photo", pack_lines(lines))
+        else:
+            lines = unpack_lines(cached)
         vins += [(photo.name, v) for v in photo_vins(lines)]
         odometers += [(photo.name, o) for o in photo_odometers(lines)]
         progress(n, len(photos), f"{folder.name}/{photo.name}")

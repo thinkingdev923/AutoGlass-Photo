@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -96,7 +97,8 @@ class OrientationTests(unittest.TestCase):
     def test_sideways_page_is_turned_upright(self):
         lines = read_page(self.frame, self.ocr)
         self.assertEqual(lines[0].text, "PACKING SLIP DIVISION BELRON CANADA")
-        self.assertEqual(self.calls, [(200, 100), (100, 200), (100, 200)])
+        # The tall boxes lean downward, so the page is turned counter-clockwise once.
+        self.assertEqual(self.calls, [(200, 100), (100, 200)])
 
     def test_upright_page_is_read_once(self):
         calls = []
@@ -107,6 +109,23 @@ class OrientationTests(unittest.TestCase):
 
         self.assertEqual(read_page(self.frame, ocr)[0].text, "Sales Order")
         self.assertEqual(len(calls), 1)
+
+    def test_upward_baseline_turns_clockwise_once(self):
+        calls = []
+
+        def ocr(frame):
+            calls.append(frame.shape[:2])
+            h, w = frame.shape[:2]
+            if h > w:
+                return [([[0, 80], [10, 80], [10, 0], [0, 0]], "PACKING", .6)], 0
+            # A clockwise quarter turn moves the corner mark to the top-right.
+            upright = frame[0, w - 1, 0] == 255
+            text = "PACKING SLIP DIVISION BELRON CANADA" if upright else "SLIP"
+            return [([[0, 0], [80, 0], [80, 10], [0, 10]], text, .95)], 0
+
+        lines = read_page(self.frame, ocr)
+        self.assertEqual(lines[0].text, "PACKING SLIP DIVISION BELRON CANADA")
+        self.assertEqual(calls, [(200, 100), (100, 200)])
 
 
 class FieldTests(unittest.TestCase):
@@ -186,6 +205,15 @@ class CombineTests(unittest.TestCase):
 
 
 class PacketTests(unittest.TestCase):
+    def setUp(self):
+        self.cache = tempfile.TemporaryDirectory()
+        self.addCleanup(self.cache.cleanup)
+        self.addCleanup(lambda: os.environ.pop("PHOTOSORTER_READINGS", None))
+        os.environ["PHOTOSORTER_READINGS"] = self.cache.name
+        from shared.readings import reset_store
+        reset_store()
+        self.addCleanup(reset_store)
+
     def test_every_page_is_rendered_and_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/"packet.pdf"
@@ -207,6 +235,30 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(line.text, "Packing Slip")
         self.assertEqual([round(v, 3) for v in (line.x, line.y, line.w, line.h)],
                          [.2, .2, .2, .02])
+
+    def test_a_packet_is_remembered_until_the_file_changes(self):
+        from shared.readings import reset_store
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"packet.pdf"
+            Image.new("RGB", (85, 110), "white").save(path, resolution=100)
+            calls = []
+
+            def ocr(frame):
+                calls.append(1)
+                return [([[10, 10], [40, 10], [40, 16], [10, 16]], "Packing Slip", .99)], 0
+
+            first = read_packet(path, ocr=ocr)
+            self.assertEqual(len(calls), 1)
+            reset_store()
+            self.assertEqual(read_packet(path, ocr=ocr), first)
+            self.assertEqual(len(calls), 1)
+            stat = path.stat()
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+            read_packet(path, ocr=ocr)
+            self.assertEqual(len(calls), 2)
+            saved = (Path(self.cache.name)/"readings.json").read_text(encoding="utf-8")
+            self.assertNotIn("confirmed", saved)
+            self.assertNotIn("accepted", saved)
 
 
 if __name__ == "__main__":

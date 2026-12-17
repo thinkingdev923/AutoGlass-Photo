@@ -68,22 +68,32 @@ def squash(text):
 
 def make_ocr():
     from rapidocr_onnxruntime import RapidOCR
-    return RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+    from shared.ocr import rapid_settings
+    return RapidOCR(**rapid_settings())
+
+
+def pack_lines(lines):
+    return [[line.text, line.x, line.y, line.w, line.h, line.score] for line in lines]
+
+
+def unpack_lines(rows):
+    return [Line(text, x, y, w, h, score) for text, x, y, w, h, score in rows]
 
 
 def ocr_lines(frame, ocr):
-    """Lines of text, and the share of text boxes that are taller than wide."""
+    """Lines of text, the share of boxes taller than wide, and the raw boxes."""
     import numpy as np
     h, w = frame.shape[:2]
     result, _ = ocr(frame)
-    lines, tall = [], 0
+    lines, raw, tall = [], [], 0
     for box, text, score in result or []:
         pts = np.array(box)
         x, y = pts.min(axis=0)
         bw, bh = np.ptp(pts, axis=0)
         tall += bh > bw
         lines.append(Line(text, x/w, y/h, bw/w, bh/h, float(score)))
-    return lines, tall/len(lines) if lines else 0
+        raw.append((box, text, score))
+    return lines, (tall / len(lines) if lines else 0), raw
 
 
 def clarity(lines):
@@ -92,12 +102,14 @@ def clarity(lines):
 
 def read_page(frame, ocr):
     import cv2
-    lines, tall = ocr_lines(frame, ocr)
+    from shared.orientation import suggested_turn
+    lines, tall, raw = ocr_lines(frame, ocr)
     if tall > .5:
-        # Mostly tall text boxes mean a sideways scan: keep the clearest quarter turn.
-        turned = [ocr_lines(cv2.rotate(frame, r), ocr)[0]
-                  for r in (cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_90_CLOCKWISE)]
-        lines = max([lines, *turned], key=clarity)
+        # Sideways scan: turn once, the way the first boxes lean, and keep the clearer read.
+        turn = {"ccw": cv2.ROTATE_90_COUNTERCLOCKWISE,
+                "cw": cv2.ROTATE_90_CLOCKWISE}[suggested_turn(raw)]
+        turned, _, _ = ocr_lines(cv2.rotate(frame, turn), ocr)
+        lines = max([lines, turned], key=clarity)
     return lines
 
 
@@ -106,6 +118,14 @@ def read_packet(path, progress=lambda *args: None, ocr=None):
     import cv2
     import numpy as np
     import pypdfium2 as pdfium
+    from shared.readings import get_store
+    store = get_store()
+    cached = store.get(path, "claim-pdf")
+    if cached is not None:
+        pages = [unpack_lines(rows) for rows in cached]
+        for n in range(1, len(pages) + 1):
+            progress(n, len(pages), f"{path.name} page {n}")
+        return pages
     ocr = ocr or make_ocr()
     pdf = pdfium.PdfDocument(str(path))
     try:
@@ -114,6 +134,7 @@ def read_packet(path, progress=lambda *args: None, ocr=None):
             image = page.render(scale=DPI/72).to_pil().convert("RGB")
             pages.append(read_page(cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR), ocr))
             progress(n, len(pdf), f"{path.name} page {n}")
+        store.put(path, "claim-pdf", [pack_lines(lines) for lines in pages])
         return pages
     finally:
         pdf.close()

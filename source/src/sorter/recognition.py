@@ -2,7 +2,6 @@ import re
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
-from rapidocr_onnxruntime import RapidOCR
 
 
 def load_frame(path):
@@ -83,17 +82,58 @@ def is_vin_label(words):
                for word in words)
 
 
+def pack_raw(lines):
+    packed = []
+    for box, text, score in lines or []:
+        points = [[float(x), float(y)] for x, y in np.asarray(box)]
+        packed.append([points, str(text), float(score)])
+    return packed
+
+
+def unpack_raw(packed):
+    return [(box, text, score) for box, text, score in packed]
+
+
+TURNS = {"ccw": cv2.ROTATE_90_COUNTERCLOCKWISE, "cw": cv2.ROTATE_90_CLOCKWISE}
+
+
+def sideways_vin(frame, lines, ocr):
+    """Read a door label once in the suggested direction, then the other way if needed."""
+    from shared.orientation import other_turn, suggested_turn
+    for name in (suggested_turn(lines), other_turn(suggested_turn(lines))):
+        found, _ = ocr(cv2.rotate(frame, TURNS[name]), use_cls=False)
+        words = [re.sub("[^A-Z0-9]", "", text.upper()) for _, text, _ in found or []]
+        if is_vin_label(words):
+            return True
+    return False
+
+
 class Reader:
     def __init__(self):
-        self.ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+        self._ocr = None
+
+    def ocr(self, frame, **kwargs):
+        if self._ocr is None:
+            from rapidocr_onnxruntime import RapidOCR
+            from shared.ocr import rapid_settings
+            self._ocr = RapidOCR(**rapid_settings())
+        return self._ocr(frame, **kwargs)
 
     def inspect(self, photo, first=False, evidence=None):
+        from shared.orientation import looks_like_door_label
+        from shared.readings import get_store
         frame = load_frame(photo.path)
         h,w = frame.shape[:2]
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         soft = cv2.Laplacian(gray, cv2.CV_32F).var() < 6
         rect = close_frame(frame, soft)
-        lines,_ = self.ocr(frame, use_cls=False)
+        store = get_store()
+        cached = store.get(photo.path, "sort-photo")
+        if cached is None:
+            lines, _ = self.ocr(frame, use_cls=False)
+            store.put(photo.path, "sort-photo", pack_raw(lines))
+        else:
+            lines = unpack_raw(cached)
         tokens = []
         words = []
         for box,text,score in lines or []:
@@ -149,13 +189,14 @@ class Reader:
             if evidence["serial"] and not photo.start and len(evidence["serial"]) <= 5:
                 evidence["serial"] = read_split_serial(frame,best,self.ocr)
             evidence["shape"] = bool(rect and not small_plate and not vin_label)
+            evidence["door_label"] = looks_like_door_label(lines)
         if photo.start and not photo.name:
             photo.note = "Check opening • plate unread or uncertain"
         elif photo.start:
             photo.note = "Suggested opening • compare plate with photo"
         else:
             photo.note = "Within current job"
-        return vin_label
+        return frame, lines or []
 
 
 def inspect_batch(photos, progress):
@@ -163,17 +204,13 @@ def inspect_batch(photos, progress):
     previous_evidence = {}
     for i,p in enumerate(photos):
         evidence = {}
-        reader.inspect(p, first=i==0, evidence=evidence)
+        frame, lines = reader.inspect(p, first=i==0, evidence=evidence)
         if (i and not evidence["vin"] and not p.start and not photos[i-1].start
-                and previous_evidence["serial"]):
-            # Door labels are sometimes photographed sideways.
-            frame = load_frame(p.path)
-            for rotation in (cv2.ROTATE_90_CLOCKWISE,cv2.ROTATE_90_COUNTERCLOCKWISE):
-                lines,_ = reader.ocr(cv2.rotate(frame,rotation),use_cls=False)
-                words = [re.sub("[^A-Z0-9]", "", text.upper()) for _,text,_ in lines or []]
-                if is_vin_label(words):
-                    evidence["vin"] = True
-                    break
+                and previous_evidence["serial"] and evidence.get("door_label")):
+            # A door label after a plate is sometimes photographed sideways.
+            # The frame already in memory is turned; it is not opened again.
+            if sideways_vin(frame, lines, reader.ocr):
+                evidence["vin"] = True
         if i and evidence["vin"] and not photos[i-1].start:
             previous = photos[i-1]
             if previous_evidence["serial"] or previous_evidence["shape"]:
