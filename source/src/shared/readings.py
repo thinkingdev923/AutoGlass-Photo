@@ -4,9 +4,8 @@ Staff corrections are not stored here. A review keeps those itself, and a
 changed file misses this cache because its size or modified time changed.
 
 The same claim or photo is recognized by its name, size and modified time, not
-by the folder it sits in. A copy that keeps those values reuses the reading.
-Claim PDFs are also remembered by their content hash, so a copy with a new
-modified time still matches.
+by the folder it sits in. Files are also remembered by their content hash, so a
+copy with a new modified time still matches.
 """
 from pathlib import Path
 import hashlib
@@ -14,6 +13,7 @@ import json
 import os
 
 _store = None
+HASHED_KINDS = frozenset({"claim-pdf", "claim-photo", "sort-photo"})
 
 
 def cache_folder():
@@ -75,8 +75,6 @@ class ReadingStore:
         for key, value in raw.items():
             parts = str(key).split("\n", 3)
             if len(parts) != 4:
-                # Content-hash keys have only two fields after the kind split above fails
-                # for "kind\nsha256:hex"; accept those explicitly.
                 bits = str(key).split("\n", 1)
                 if len(bits) == 2 and bits[1].startswith("sha256:"):
                     kept[key] = value
@@ -87,7 +85,7 @@ class ReadingStore:
                 continue
             if "\\" in tail or "/" in tail:
                 # Older builds keyed by the full path. Keep the reading under the
-                # file name so the same claim in another folder still matches.
+                # file name so the same file in another folder still matches.
                 kept[f"{kind}\n{size}\n{mtime}\n{Path(tail).name}"] = value
             else:
                 kept[key] = value
@@ -107,14 +105,12 @@ class ReadingStore:
             stamped = self._stamp_key(path, kind)
             if stamped in data:
                 reading = data[stamped]
-                # Fill in the content key the first time this claim is reused, so a
+                # Fill in the content key the first time this file is reused, so a
                 # later copy with a new modified time still finds it.
-                if kind == "claim-pdf" and self._remember_hash(data, path, kind, reading):
+                if kind in HASHED_KINDS and self._remember_hash(data, path, kind, reading):
                     self._save(data)
                 return reading
-            # A copied claim PDF often gets a new modified time. The content hash
-            # still finds the earlier reading.
-            if kind == "claim-pdf":
+            if kind in HASHED_KINDS:
                 digest = file_digest(path)
                 reading = data.get(self._hash_key(kind, digest))
                 if reading is not None:
@@ -129,7 +125,7 @@ class ReadingStore:
         try:
             data = self._load()
             data[self._stamp_key(path, kind)] = reading
-            if kind == "claim-pdf":
+            if kind in HASHED_KINDS:
                 self._remember_hash(data, path, kind, reading)
             if len(data) > 4000:
                 for old in list(data)[: len(data) - 4000]:

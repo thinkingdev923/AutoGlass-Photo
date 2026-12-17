@@ -52,17 +52,19 @@ class CacheTests(unittest.TestCase):
             reset_store()
             self.assertEqual(read_photos(folder, ocr), first)
             self.assertEqual(len(calls), 1)
-            # Same photo in another job folder reuses the reading.
-            import shutil
+            # Same photo in another job folder reuses the reading, even with a new time.
             other = Path(tmp)/"XYZ789"
             other.mkdir()
-            shutil.copy2(folder/"IMG_0001.JPG", other/"IMG_0001.JPG")
+            copy = other/"IMG_0001.JPG"
+            copy.write_bytes((folder/"IMG_0001.JPG").read_bytes())
+            stat = copy.stat()
+            os.utime(copy, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
             reset_store()
             self.assertEqual(read_photos(other, ocr), first)
             self.assertEqual(len(calls), 1)
+            # Changing the bytes forces a fresh reading.
             photo = folder/"IMG_0001.JPG"
-            stat = photo.stat()
-            os.utime(photo, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+            Image.new("RGB", (32, 24), "black").save(photo)
             read_photos(folder, ocr)
             self.assertEqual(len(calls), 2)
 
@@ -88,6 +90,20 @@ class CacheTests(unittest.TestCase):
                 inspect_batch(photos, lambda *args: None)
             self.assertEqual(len(calls), 1)
             self.assertEqual(photos[0].name, "AB12CD")
+            # A copy with a new modified time still reuses the sorting reading.
+            other = Path(tmp)/"copy"/"IMG_0001.JPG"
+            other.parent.mkdir()
+            other.write_bytes(path.read_bytes())
+            stat = other.stat()
+            os.utime(other, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+            copied = [Photo(other, "", ())]
+            reset_store()
+            with patch("sorter.recognition.load_frame", return_value=frame), \
+                 patch("sorter.recognition.close_frame", return_value=None), \
+                 patch.object(Reader, "ocr", side_effect=ocr):
+                inspect_batch(copied, lambda *args: None)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(copied[0].name, "AB12CD")
 
 
 class DoorLabelTests(unittest.TestCase):
