@@ -52,6 +52,14 @@ class CacheTests(unittest.TestCase):
             reset_store()
             self.assertEqual(read_photos(folder, ocr), first)
             self.assertEqual(len(calls), 1)
+            # Same photo in another job folder reuses the reading.
+            import shutil
+            other = Path(tmp)/"XYZ789"
+            other.mkdir()
+            shutil.copy2(folder/"IMG_0001.JPG", other/"IMG_0001.JPG")
+            reset_store()
+            self.assertEqual(read_photos(other, ocr), first)
+            self.assertEqual(len(calls), 1)
             photo = folder/"IMG_0001.JPG"
             stat = photo.stat()
             os.utime(photo, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))

@@ -18,6 +18,9 @@ class Visit:
     vin_status: str = ""
     odometer_status: str = ""
     problems: list = field(default_factory=list)
+    # suggested: the plate search found this folder. read: its photos were checked.
+    suggested: bool = True
+    read: bool = True
 
 
 def plate_key(plate):
@@ -29,11 +32,53 @@ def folder_plate(name):
     return re.sub(r"[^A-Z0-9]", "", re.sub(r"_\d{2,}$", "", name).upper())
 
 
+def _jpeg(path):
+    return path.suffix.lower() in {".jpg", ".jpeg"}
+
+
+def _subdirs(folder):
+    try:
+        return [p for p in sorted(folder.iterdir()) if p.is_dir() and not p.name.startswith(".")]
+    except OSError:
+        return []
+
+
+def _job_dirs(folder):
+    """Subfolders that hold photos. Hidden staging folders are not jobs."""
+    jobs = []
+    for job in _subdirs(folder):
+        try:
+            photos = any(_jpeg(p) for p in job.iterdir() if p.is_file())
+        except OSError:
+            continue
+        if photos:
+            jobs.append(job)
+    return jobs
+
+
 def job_folders(root):
-    """Job folders of every published export batch, newest batch first."""
-    batches = sorted((p for p in Path(root).glob("Batch-*") if p.is_dir()),
+    """Job folders of every published export batch, newest batch first.
+
+    The usual export folder contains Batch-* directories. Choosing one of
+    those batches, a folder of job folders, or a single job folder of JPEGs
+    is the same set of jobs.
+    """
+    root = Path(root)
+    if not root.is_dir():
+        return []
+    batches = sorted((p for p in _subdirs(root) if p.name.startswith("Batch-")),
                      key=lambda p: p.name, reverse=True)
-    return [job for batch in batches for job in sorted(batch.iterdir()) if job.is_dir()]
+    if batches:
+        return [job for batch in batches for job in _subdirs(batch)]
+    jobs = _job_dirs(root)
+    if jobs:
+        return jobs
+    try:
+        if any(_jpeg(p) for p in root.iterdir() if p.is_file()):
+            return [root]
+    except OSError:
+        return []
+    return []
 
 
 def find_visits(root, plate):
@@ -72,6 +117,20 @@ def photo_odometers(lines):
     return readings
 
 
+def lines_from_sort_cache(raw, width, height):
+    """Turn a saved sorting OCR into claim lines. Boxes were stored in pixels."""
+    import numpy as np
+    from claims.paperwork import Line
+    lines = []
+    for box, text, score in raw:
+        pts = np.asarray(box, dtype=float)
+        x, y = pts.min(axis=0)
+        bw, bh = np.ptp(pts, axis=0)
+        lines.append(Line(str(text), float(x) / width, float(y) / height,
+                          float(bw) / width, float(bh) / height, float(score)))
+    return lines
+
+
 def read_photos(folder, ocr, progress=lambda *args: None):
     """VINs and odometer readings found in a job folder's photos, with the photo names."""
     from shared.readings import get_store
@@ -81,11 +140,17 @@ def read_photos(folder, ocr, progress=lambda *args: None):
     vins, odometers = [], []
     for n, photo in enumerate(photos, 1):
         cached = store.get(photo, "claim-photo")
-        if cached is None:
-            lines = read_page(load_frame(photo), ocr)
-            store.put(photo, "claim-photo", pack_lines(lines))
-        else:
+        if cached is not None:
             lines = unpack_lines(cached)
+        else:
+            sorted_raw = store.get(photo, "sort-photo")
+            if sorted_raw is not None:
+                frame = load_frame(photo)
+                h, w = frame.shape[:2]
+                lines = lines_from_sort_cache(sorted_raw, w, h)
+            else:
+                lines = read_page(load_frame(photo), ocr)
+            store.put(photo, "claim-photo", pack_lines(lines))
         vins += [(photo.name, v) for v in photo_vins(lines)]
         odometers += [(photo.name, o) for o in photo_odometers(lines)]
         progress(n, len(photos), f"{folder.name}/{photo.name}")
@@ -133,4 +198,17 @@ def match_claim(claim, root, ocr, progress=lambda *args: None):
     visits = find_visits(root, claim.plate)
     for visit in visits:
         check_visit(visit, claim, ocr, progress)
+    return visits
+
+
+def claim_visits(claim, root, ocr, progress=lambda *args: None):
+    """Plate matches first, then every other job folder so staff can choose one."""
+    visits = match_claim(claim, root, ocr, progress)
+    known = {v.folder.resolve() for v in visits}
+    plate = re.sub(r"[^A-Z0-9]", "", (claim.plate or "").upper())
+    for job in job_folders(root):
+        if job.resolve() in known:
+            continue
+        name = folder_plate(job.name)
+        visits.append(Visit(job, name, name == plate, suggested=False, read=False))
     return visits

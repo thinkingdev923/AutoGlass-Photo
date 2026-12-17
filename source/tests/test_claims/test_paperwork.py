@@ -252,8 +252,18 @@ class PacketTests(unittest.TestCase):
             reset_store()
             self.assertEqual(read_packet(path, ocr=ocr), first)
             self.assertEqual(len(calls), 1)
-            stat = path.stat()
-            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+            # A copy in another folder is the same claim, even with a new modified time.
+            other = Path(tmp)/"other"
+            other.mkdir()
+            copy = other/"packet.pdf"
+            copy.write_bytes(path.read_bytes())
+            stat = copy.stat()
+            os.utime(copy, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+            reset_store()
+            self.assertEqual(read_packet(copy, ocr=ocr), first)
+            self.assertEqual(len(calls), 1)
+            # Changing the bytes forces a fresh reading.
+            path.write_bytes(path.read_bytes() + b"%EOF-extra")
             read_packet(path, ocr=ocr)
             self.assertEqual(len(calls), 2)
             saved = (Path(self.cache.name)/"readings.json").read_text(encoding="utf-8")
